@@ -1,5 +1,6 @@
 // 核果賽車 3D — 主程式
 import * as THREE from 'three';
+import { Multiplayer } from './multiplayer.js';
 import { PALETTE, createRenderer, createScene, addSky, addClouds, addLights, followShadow, addGround, addMountains, addTrees } from './world.js';
 import { ROAD_HALF, SAMPLES, buildCurve, sampleCurve, nearest, buildRoad, buildGate, placeItems, syncItems, buildCornerGear, buildBridges, findCorners } from './track.js';
 import { buildKaohsiung } from './kaohsiung.js';
@@ -100,6 +101,10 @@ function saveGarageSel() { try { localStorage.setItem(GARAGE_KEY, JSON.stringify
 function currentCharacter() { return CHARACTERS.find(c => c.id === sel.character) || CHARACTERS[0]; }
 function currentKart() { return KARTS.find(k => k.id === sel.kart) || KARTS[0]; }
 const rivals = [];
+const aiRivals = [];
+const remoteRacers = new Map();
+let mp = null;
+let roomRaceId = null;
 const RIVALS = [['藍藍', 0x3F8FD6], ['紫紫', 0x8E4FC0], ['黃黃', 0xE8C21A], ['綠綠', 0x2E8B57], ['粉粉', 0xF07AA8], ['青青', 0x1FB7B7], ['白白', 0xF2F2F2], ['棕棕', 0xB5651D]];
 
 function forwardOf(h, out) { return out.set(Math.sin(h), 0, Math.cos(h)); }
@@ -348,7 +353,7 @@ function updatePlayer(dt) {
   }
   if (items.boxes && !p.falling && roulette.t <= 0) {
     if (hitItemBox(items.boxes, p.pos)) {
-      const f = (computeRank() - 1) / RIVAL_COUNT;   // 0 = 第一名，1 = 最後一名
+      const f = (computeRank() - 1) / (mp?.joined ? Math.max(1, multiplayerOrder().length - 1) : RIVAL_COUNT);   // 0 = 第一名，1 = 最後一名
       startRoulette(pickPowerup(f, lastPowerup));
     }
   }
@@ -508,6 +513,7 @@ function updateRivals(dt) {
 
 function progressOf(p) { return p === player ? p.prog + SAMPLES : p.lap * SAMPLES + p.u * SAMPLES; }   // 兩邊同一個尺：對手從第 1 圈的起跑線算
 function computeRank() {
+  if (mp?.joined) return multiplayerOrder().findIndex(p => p.id === mp.id) + 1;
   const mine = progressOf(player);
   let rank = 1;
   for (const r of rivals) if (progressOf(r) > mine) rank++;
@@ -654,6 +660,9 @@ function updateHazards(dt) {
   }
 }
 function usePowerup(pu) {
+  if (mp?.joined && ['lightning', 'missile', 'banana'].includes(pu.id)) {
+    boost(1.2, 6); toast('連線道具：小加速！'); SFX.boost(); return;
+  }
   lastPowerup = pu.id;
   pu.apply({ player, teleportForward, flashScreen, banner: showBanner, toast, sfx: SFX, setMood, say, boost, shield, grow, lightning, missile, banana, addNuts });
 }
@@ -865,7 +874,7 @@ function drawMinimap() {
   const W = el.minimap.width, H = el.minimap.height;
   mctx.clearRect(0, 0, W, H);
   mctx.drawImage(mini.base, 0, 0);
-  for (const r of rivals) {
+  for (const r of [...rivals, ...remoteRacers.values()]) {
     mctx.fillStyle = '#' + r.kart.color.getHexString();
     mctx.beginPath(); mctx.arc(r.pos.x * mini.sx + mini.ox, r.pos.z * mini.sz + mini.oz, 4, 0, 7); mctx.fill();
   }
@@ -877,7 +886,7 @@ function drawMinimap() {
 function updateHUD() {
   el.lap.textContent = Math.max(1, Math.min(player.lap, TOTAL_LAPS)) + ' / ' + TOTAL_LAPS;
   el.time.textContent = fmt(raceTime);
-  el.rank.innerHTML = computeRank() + '<small>/' + (RIVAL_COUNT + 1) + '</small>';
+  el.rank.innerHTML = computeRank() + '<small>/' + (mp?.joined ? multiplayerOrder().length : RIVAL_COUNT + 1) + '</small>';
   el.nuts.textContent = player.nuts;
   el.street.textContent = S.name[player.hint] || '';
   el.boost.classList.toggle('show', player.boost > 0);
@@ -1040,7 +1049,7 @@ function updateMbUI() {
 // ---------- 流程 ----------
 // 浮層：開始小視窗、設定頁、排行榜。開著的時候 Enter 不會直接開賽
 function startDlgOpen() { return !el.startDlg.classList.contains('hide'); }
-function overlayOpen() { return startDlgOpen() || !el.settings.classList.contains('hide') || el.board.classList.contains('open'); }
+function overlayOpen() { return !document.getElementById('mp-panel').classList.contains('hide') || startDlgOpen() || !el.settings.classList.contains('hide') || el.board.classList.contains('open'); }
 function closeOverlays() {
   let closed = false;
   if (startDlgOpen()) { el.startDlg.classList.add('hide'); closed = true; }
@@ -1067,7 +1076,7 @@ function onSeg(id, fn) { document.querySelectorAll('#' + id + ' button').forEach
 
 // 開始比賽的小視窗：名字（記得上次的）、難度、出發
 function openStartDialog() {
-  if (gameState !== 'title' || overlayOpen()) return;
+  if (mp?.joined || gameState !== 'title' || overlayOpen()) return;
   el.startDlg.classList.remove('hide');
   updateStartTitle();
   el.nameInput.focus(); el.nameInput.select();
@@ -1106,7 +1115,8 @@ function closeTutorial() {
   if (tutorialMode === 'start') startRace();
 }
 
-function startRace() {
+function startRace(fromRoom = false) {
+  if (mp?.joined && fromRoom !== true) { toast('等房主開始比賽！'); return; }
   exitGarage(); closeOverlays(); if (paused) togglePause(false);
   for (const b of bubbles) { b.t = 0; b.cool = 0; b.el.classList.remove('show'); }   // 上一場沒講完的話不要帶到這場
   resetRace();
@@ -1132,6 +1142,11 @@ function renderBoard(elm, highlight) {
 }
 
 function finishRace() {
+  if (mp?.joined) {
+    if (player.finishTime || gameState !== 'race') return;
+    player.finishTime = raceTime; player.speed = 0; player.vel.set(0, 0, 0);
+    gameState = 'done'; mp.finish(raceTime); SFX.finish(); toast('到終點了！等大家跑完'); return;
+  }
   player.finishTime = raceTime;
   const entry = { name: playerName(), t: +raceTime.toFixed(2), date: new Date().toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' }), nuts: player.nuts, mb: MBit.MB.connected ? 1 : 0 };
   const board = loadBoard(); board.push(entry); board.sort((a, b) => a.t - b.t); saveBoard(board);
@@ -1229,6 +1244,7 @@ const drvEl = { btn: document.getElementById('btn-driver'), file: document.getEl
 const garage = { on: false, angle: 2.6, idle: 9, drag: null };
 const garageEl = document.getElementById('garage');
 function enterGarage() {
+  if (mp?.joined) return;
   if (gameState !== 'title' || garage.on) return;
   garage.on = true; garage.idle = 9;
   closeOverlays(); showGear(false);
@@ -1343,18 +1359,18 @@ function setQuality(q) {
 let last = performance.now(), acc = 0;
 function physicsStep(dt) {
   if (gameState === 'countdown') {
-    countdown -= dt;
-    const n = Math.ceil(countdown);
+    countdown = mp?.joined ? (mp.room.startAt - mp.now) / 1000 : countdown - dt;
+    const n = mp?.joined ? Math.min(3, Math.ceil(countdown)) : Math.ceil(countdown);
     if (n !== lastCount) {
       lastCount = n;
       if (n > 0) { el.count.textContent = n; setLights((4 - n) * 2 - 1, false); SFX.countdown(); if (n === 3) { for (const r of rivals.slice().sort(() => Math.random() - .5).slice(0, 2)) say(r, pick(['我一定贏', '看我的', '今天狀態很好', '誰怕誰']), 2.2); } }
       else { el.count.textContent = 'GO!'; setLights(5, true); SFX.go(); }
       el.count.classList.remove('pop'); void el.count.offsetWidth; el.count.classList.add('pop');
     }
-    if (countdown <= -0.7) { gameState = 'race'; raceTime = 0; player.lapStart = 0; el.count.textContent = ''; setLights(0, false); }
+    if (countdown <= (mp?.joined ? 0 : -0.7)) { gameState = 'race'; raceTime = 0; player.lapStart = 0; el.count.textContent = ''; setLights(0, false); }
     MBit.steer(dt);
   } else if (gameState === 'race') {
-    raceTime += dt;
+    raceTime = mp?.joined ? Math.max(0, (mp.now - mp.room.startAt) / 1000) : raceTime + dt;
     updatePlayer(dt);
     updateRivals(dt);
     updateItems(dt);
@@ -1387,6 +1403,7 @@ function frame(now) {
   for (const c of clouds.children) { c.position.x += c.userData.speed * dt * 2; if (c.position.x > 900) c.position.x = -900; }
   updateTraffic(dt); updateWater(dt);
   updateCamera(dt);
+  updateMultiplayer(dt);
   syncItems(items, camera.quaternion, camera.position);
   const shadowAt = (gameState === 'title' || gameState === 'loading') ? camera.position : player.pos;
   cullByDistance(camera.position, shadowAt);
@@ -1470,7 +1487,124 @@ async function bootStages() {
   gameState = 'title';
   restoreDriver();   // 上次上傳的角色（存在 IndexedDB），讀不到就維持松鼠
   loadEl.box.classList.add('hide');
+  initMultiplayer();
   requestAnimationFrame(frame);
+}
+
+// ---------- 多人連線：遠端車只接收位置，不跑 AI／碰撞物理 ----------
+function multiplayerOrder() {
+  return (mp?.room?.players || []).filter(p => p.active).map(p => ({ ...p,
+    progress: p.id === mp.id ? progressOf(player) : remoteRacers.get(p.id)?.progress || 0,
+    time: p.id === mp.id ? player.finishTime : remoteRacers.get(p.id)?.finishTime || p.state?.finishTime || 0
+  })).sort((a, b) => a.time && b.time ? a.time - b.time : a.time ? -1 : b.time ? 1 : b.progress - a.progress || a.seat - b.seat);
+}
+function removeRemote(id) {
+  const r = remoteRacers.get(id); if (!r) return;
+  scene.remove(r.kart.group); disposeObj(r.kart.group); r.label.remove(); remoteRacers.delete(id);
+}
+function syncRemotePlayers(players) {
+  for (const id of remoteRacers.keys()) if (!players.some(p => p.id === id)) removeRemote(id);
+  for (const p of players) {
+    if (p.id === mp.id) continue;
+    let r = remoteRacers.get(p.id);
+    const signature = JSON.stringify(p.selection);
+    if (r && r.signature !== signature) { removeRemote(p.id); r = null; }
+    if (!r) {
+      r = makeRacer(KART_COLORS[p.selection.color]?.hex || KART_COLORS[0].hex,
+        KARTS.find(k => k.id === p.selection.kart), p.selection.character);
+      r.label = document.createElement('div'); r.label.className = 'mp-label'; document.body.append(r.label);
+      r.signature = signature; r.samples = []; r.progress = 0; r.seat = p.seat;
+      remoteRacers.set(p.id, r); placeOnTrack(r, 0, (p.seat % 2 ? 1 : -1) * 3, 10 + Math.floor(p.seat / 2) * 6);
+    }
+    r.name = p.name; r.label.textContent = p.name; r.active = p.active; r.seat = p.seat;
+    if (p.state) receiveRemoteStates([{ id: p.id, ...p.state }]);
+  }
+}
+function receiveRemoteStates(states) {
+  for (const state of states) {
+    const r = remoteRacers.get(state.id); if (!r) continue;
+    if (r.samples.length && state.at <= r.samples.at(-1).at) continue;
+    const last = r.samples.at(-1);
+    const snap = !last || Math.hypot(state.x - last.x, state.y - last.y, state.z - last.z) > 20;
+    if (snap) { r.samples.length = 0; r.pos.set(state.x, state.y, state.z); r.heading = state.heading; }
+    r.samples.push(state); if (r.samples.length > 12) r.samples.shift();
+    r.progress = state.progress; r.finishTime = state.finishTime || r.finishTime;
+  }
+}
+const labelPosition = new THREE.Vector3();
+function updateMultiplayer(dt) {
+  if (!mp?.joined) return;
+  mp.tick(gameState === 'race' && !player.finishTime ? { x: player.pos.x, y: player.pos.y, z: player.pos.z,
+    heading: player.kart.group.rotation.y, speed: player.speed, lap: player.lap, progress: progressOf(player) } : null);
+  const renderAt = mp.now - 100;
+  for (const r of remoteRacers.values()) {
+    const visible = mp.room?.phase === 'racing' && r.active;
+    r.kart.group.visible = visible; r.label.hidden = !visible;
+    if (!visible) continue;
+    const samples = r.samples;
+    while (samples.length > 2 && samples[1].at <= renderAt) samples.shift();
+    if (samples.length) {
+      const a = samples[0], b = samples[1] || a;
+      const t = b.at === a.at ? 1 : THREE.MathUtils.clamp((renderAt - a.at) / (b.at - a.at), 0, 1);
+      r.pos.set(THREE.MathUtils.lerp(a.x, b.x, t), THREE.MathUtils.lerp(a.y, b.y, t), THREE.MathUtils.lerp(a.z, b.z, t));
+      r.heading = a.heading + Math.atan2(Math.sin(b.heading - a.heading), Math.cos(b.heading - a.heading)) * t;
+      r.speed = b.speed;
+    }
+    r.kart.group.position.copy(r.pos); r.kart.group.rotation.set(0, r.heading, 0);
+    animateKart(r.kart, r.speed, 0, dt, mp.now / 1000);
+    labelPosition.copy(r.pos).addScaledVector(UP, 4).project(camera);
+    r.label.hidden = labelPosition.z > 1 || labelPosition.z < -1;
+    r.label.style.left = ((labelPosition.x + 1) / 2 * innerWidth) + 'px';
+    r.label.style.top = ((1 - labelPosition.y) / 2 * innerHeight) + 'px';
+    r.label.style.transform = 'translate(-50%, -100%)';
+  }
+}
+function initMultiplayer() {
+  const select = choice => { Object.assign(sel, choice); saveGarageSel(); rebuildPlayer(); };
+  mp = new Multiplayer({
+    selection: () => sel,
+    select,
+    toast,
+    enter() {
+      if (!aiRivals.length) { aiRivals.push(...rivals.splice(0)); for (const r of aiRivals) r.kart.group.visible = false; }
+      if (gameState === 'title') select(mp.selection());
+    },
+    players: syncRemotePlayers,
+    states: receiveRemoteStates,
+    connection(connected) { document.getElementById('mp-connection').textContent = connected ? '' : '連線中斷，正在重連…'; },
+    start(room, fresh) {
+      if (fresh || roomRaceId !== room.raceId) {
+        roomRaceId = room.raceId; startRace(true);
+        const me = room.players.find(p => p.id === mp.id);
+        placeOnTrack(player, 0, (me.seat % 2 ? 1 : -1) * 3, 10 + Math.floor(me.seat / 2) * 6);
+        if (me.state) { player.pos.set(me.state.x, me.state.y, me.state.z); player.heading = me.state.heading; player.prog = me.state.progress - SAMPLES; player.lap = me.state.lap; player.lapMax = player.lap; player.prevIndex = nearest(S, player.pos, -1).index; player.hint = player.prevIndex; }
+        for (const r of remoteRacers.values()) { r.finishTime = 0; r.samples.length = 0; placeOnTrack(r, 0, (r.seat % 2 ? 1 : -1) * 3, 10 + Math.floor(r.seat / 2) * 6); }
+        receiveRemoteStates(room.players.filter(p => p.state).map(p => ({ id: p.id, ...p.state })));
+        if (me.state?.finishTime) { player.finishTime = me.state.finishTime; gameState = 'done'; }
+      }
+      document.getElementById('btn-pause').classList.add('hide');
+      document.getElementById('mp-race-tools').classList.remove('hide');
+    },
+    finished(id, time) { const r = remoteRacers.get(id); if (r) r.finishTime = time; },
+    lobby() {
+      roomRaceId = null; backToTitle(); el.title.classList.add('hide'); showGear(false);
+      el.count.textContent = ''; setLights(0, false); document.getElementById('mp-race-tools').classList.add('hide');
+    },
+    results() { gameState = 'done'; player.speed = 0; el.hud.classList.add('hide'); bgmSet('title'); document.getElementById('mp-race-tools').classList.add('hide'); },
+    leave() {
+      for (const id of [...remoteRacers.keys()]) removeRemote(id);
+      rivals.push(...aiRivals.splice(0)); for (const r of rivals) r.kart.group.visible = true;
+      roomRaceId = null; backToTitle(); el.count.textContent = ''; setLights(0, false);
+      document.getElementById('btn-pause').classList.remove('hide');
+    }
+  });
+  if (new URLSearchParams(location.search).has('mpTest')) window.__mp = {
+    get code() { return mp.code; }, get id() { return mp.id; }, get phase() { return mp.room?.phase; },
+    get room() { return mp.room; }, get socket() { return mp.socket; }, get offset() { return mp.offset; },
+    get startAt() { return mp.room?.startAt; }, get countdown() { return countdown; },
+    get remotes() { return [...remoteRacers].map(([id, r]) => ({ id, name: r.name, position: r.pos.toArray(), visible: r.kart.group.visible, attached: r.kart.group.parent === scene, samples: r.samples.length, selection: JSON.parse(r.signature) })); },
+    finish: finishRace
+  };
 }
 
 // ---------- 按鈕 ----------
@@ -1510,6 +1644,7 @@ function openSettings() {
 let paused = false;
 const pauseEl = document.getElementById('pause');
 function togglePause(force) {
+  if (mp?.joined) { toast('連線比賽繼續中！要離開請按「離開房間」'); return; }
   const want = force === undefined ? !paused : force;
   if (want === paused) return;
   if (want && gameState !== 'race' && gameState !== 'countdown') return;

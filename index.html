@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>核果賽車</title>
+<link rel="icon" href="data:,">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&family=Russo+One&display=swap">
@@ -357,6 +358,20 @@
   #board-result { margin-top:12px; border-top:1px solid rgba(253,246,227,.3); padding-top:10px; }
   #board-result table { margin:0 auto; }
   #result .row { justify-content:center; margin-top:16px; }
+
+  #mp-panel { z-index:25; }
+  #mp-panel .dlg { width:min(560px, 94vw); max-height:94vh; overflow:auto; }
+  #mp-panel input, #mp-panel select { max-width:100%; padding:8px; border:2px solid #91a48d; border-radius:8px; background:white; color:var(--ink); }
+  #mp-profile { border:0; margin:0; padding:0; display:flex; gap:8px; flex-wrap:wrap; }
+  #mp-profile label { display:flex; flex-direction:column; gap:4px; }
+  #mp-room-code { font:48px var(--num-font); letter-spacing:10px; color:var(--forest); text-align:center; }
+  #mp-status { min-height:24px; color:var(--forest); font-weight:bold; }
+  #mp-players { padding-left:22px; margin:4px 0; line-height:1.8; }
+  #mp-share { width:100%; font-size:13px; }
+  #mp-results table { width:100%; border-collapse:collapse; } #mp-results td { padding:6px; border-bottom:1px solid #91a48d; }
+  #mp-race-tools { position:fixed; right:16px; top:100px; z-index:13; text-align:right; }
+  #mp-connection { background:var(--forest-dark); color:var(--cream); }
+  .mp-label { position:fixed; z-index:5; color:white; background:rgba(14,42,23,.8); padding:3px 8px; border-radius:9px; pointer-events:none; font-size:14px; }
 </style>
 </head>
 <body>
@@ -377,7 +392,8 @@
       <div class="title-strip"><div class="checker"></div><div class="title-en">NUTS RACING ・ KAOHSIUNG</div></div>
     </div>
     <div class="menu">
-      <button class="btn" id="btn-start"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4l14 8-14 8z"/></svg>開始比賽</button>
+      <button class="btn" id="btn-start"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4l14 8-14 8z"/></svg>單人遊戲</button>
+      <button class="btn green" id="btn-multiplayer">多人連線</button>
       <button class="btn green" id="btn-garage"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 11l1.5-4.5A2 2 0 0 1 8.4 5h7.2a2 2 0 0 1 1.9 1.5L19 11h1a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1v1.5a1 1 0 0 1-1 1h-1a1 1 0 0 1-1-1V19H8v1.5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V18H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1h1zm2.1 0h9.8l-1-3H8.1l-1 3zM7 16a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zm10 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z"/></svg>車庫</button>
       <button class="btn green" id="btn-settings"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.5-2-3.4-2.3 1a7.7 7.7 0 0 0-1.8-1L15 3.5H9l-.3 2.6a7.7 7.7 0 0 0-1.8 1l-2.3-1-2 3.4L4.6 11a7.6 7.6 0 0 0 0 2l-2 1.5 2 3.4 2.3-1c.6.4 1.2.8 1.8 1l.3 2.6h6l.3-2.6c.6-.2 1.2-.6 1.8-1l2.3 1 2-3.4-2-1.5zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>設定</button>
     </div>
@@ -579,6 +595,34 @@
   </div>
 </div>
 
+<div id="mp-panel" class="modal hide">
+  <div class="dlg">
+    <h2>多人連線</h2>
+    <fieldset id="mp-profile">
+      <label>暱稱 <input id="mp-name" maxlength="16" placeholder="你叫什麼名字？" autocomplete="nickname"></label>
+      <label>角色 <select id="mp-character"></select></label>
+      <label>車款 <select id="mp-kart"></select></label>
+      <label>顏色 <select id="mp-color"></select></label>
+    </fieldset>
+    <div id="mp-entry">
+      <div class="row"><button class="btn" id="mp-create">建立房間</button></div>
+      <div class="row"><input id="mp-code-input" maxlength="4" size="6" aria-label="房間代碼" placeholder="4 碼房號"><button class="btn" id="mp-join">加入房間</button></div>
+      <div class="row"><button class="btn ghost" id="mp-back">返回</button></div>
+    </div>
+    <div id="mp-lobby" class="hide">
+      <div id="mp-room-code" aria-label="房號"></div>
+      <label>邀朋友一起玩 <input id="mp-share" readonly aria-label="分享連結"></label>
+      <button class="btn ghost" id="mp-copy">複製連結</button>
+      <ul id="mp-players" aria-label="房間玩家"></ul>
+      <div id="mp-ready-count"></div><div class="tiny" id="mp-hint"></div>
+      <div class="row"><button class="btn" id="mp-ready">準備好了</button><button class="btn" id="mp-start">開始比賽</button></div>
+      <div id="mp-results" class="hide"><h2>比賽結果</h2><table aria-label="比賽結果"><thead><tr><th>名次</th><th>暱稱</th><th>時間</th></tr></thead><tbody id="mp-results-body"></tbody></table></div>
+      <div class="row"><button class="btn hide" id="mp-again">再來一場</button><button class="btn ghost" id="mp-leave">離開房間</button></div>
+    </div>
+    <div id="mp-status" role="status" aria-live="polite"></div>
+  </div>
+</div>
+<div id="mp-race-tools" class="hide"><div id="mp-connection" role="status"></div><button class="btn ghost" id="mp-race-leave">離開房間</button></div>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
