@@ -6,8 +6,6 @@ worker
 worker/**
 tests
 tests/**
-microbit程式
-microbit程式/**
 **/*.md
 *.md
 package*.json

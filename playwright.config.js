@@ -9,9 +9,9 @@ export default defineConfig({
   testDir: './tests', testMatch: '**/*.spec.js', workers: 1, timeout: 300000,
   expect: { timeout: 20000 }, reporter: 'list',
   use: {
-    baseURL: 'http://127.0.0.1:8787', headless: true, viewport: { width: 900, height: 700 },
+    baseURL: process.env.BASE_URL || 'http://127.0.0.1:8787', headless: true, viewport: { width: 900, height: 700 },
     launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE || installed, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'] },
     screenshot: 'only-on-failure', trace: 'retain-on-failure'
   },
-  webServer: { command: 'npx wrangler dev --local --ip 127.0.0.1 --port 8787', url: 'http://127.0.0.1:8787', reuseExistingServer: !process.env.CI, timeout: 60000 }
+  webServer: process.env.BASE_URL ? undefined : { command: 'npx wrangler dev --local --ip 127.0.0.1 --port 8787', url: 'http://127.0.0.1:8787', reuseExistingServer: !process.env.CI, timeout: 60000 }
 });

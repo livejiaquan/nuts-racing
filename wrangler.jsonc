@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "nuts-racing",
   "main": "worker/index.js",
+  "routes": [{ "pattern": "racing.kyasen.com", "custom_domain": true }],
+  "observability": { "enabled": true },
   "compatibility_date": "2026-11-13",
   "assets": {
     "directory": "./",
