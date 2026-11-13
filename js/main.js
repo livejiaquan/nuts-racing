@@ -1513,7 +1513,7 @@ function syncRemotePlayers(players) {
       r = makeRacer(KART_COLORS[p.selection.color]?.hex || KART_COLORS[0].hex,
         KARTS.find(k => k.id === p.selection.kart), p.selection.character);
       r.label = document.createElement('div'); r.label.className = 'mp-label'; document.body.append(r.label);
-      r.signature = signature; r.samples = []; r.progress = 0; r.seat = p.seat;
+      r.signature = signature; r.samples = []; r.progress = 0; r.seat = p.seat; r.target = new THREE.Vector3(); r.targetHeading = 0; r.placed = false;
       remoteRacers.set(p.id, r); placeOnTrack(r, 0, (p.seat % 2 ? 1 : -1) * 3, 10 + Math.floor(p.seat / 2) * 6);
     }
     r.name = p.name; r.label.textContent = p.name; r.active = p.active; r.seat = p.seat;
@@ -1532,11 +1532,12 @@ function receiveRemoteStates(states) {
   }
 }
 const labelPosition = new THREE.Vector3();
+const tmpRemote = new THREE.Vector3();
 function updateMultiplayer(dt) {
   if (!mp?.joined) return;
   mp.tick(gameState === 'race' && !player.finishTime ? { x: player.pos.x, y: player.pos.y, z: player.pos.z,
     heading: player.kart.group.rotation.y, speed: player.speed, lap: player.lap, progress: progressOf(player) } : null);
-  const renderAt = mp.now - 100;
+  const renderAt = mp.now - 140;   // ~2 packets of buffer at 15 Hz
   for (const r of remoteRacers.values()) {
     const visible = mp.room?.phase === 'racing' && r.active;
     r.kart.group.visible = visible; r.label.hidden = !visible;
@@ -1545,10 +1546,25 @@ function updateMultiplayer(dt) {
     while (samples.length > 2 && samples[1].at <= renderAt) samples.shift();
     if (samples.length) {
       const a = samples[0], b = samples[1] || a;
-      const t = b.at === a.at ? 1 : THREE.MathUtils.clamp((renderAt - a.at) / (b.at - a.at), 0, 1);
-      r.pos.set(THREE.MathUtils.lerp(a.x, b.x, t), THREE.MathUtils.lerp(a.y, b.y, t), THREE.MathUtils.lerp(a.z, b.z, t));
-      r.heading = a.heading + Math.atan2(Math.sin(b.heading - a.heading), Math.cos(b.heading - a.heading)) * t;
+      if (renderAt > b.at && samples.length <= 2) {
+        // Packet late: keep driving along the last heading for up to 0.35 s instead of freezing.
+        const ahead = Math.min(0.35, (renderAt - b.at) / 1000);
+        forwardOf(b.heading, tmpRemote);
+        r.target.set(b.x, b.y, b.z).addScaledVector(tmpRemote, b.speed * ahead);
+        r.targetHeading = b.heading;
+      } else {
+        const t = b.at === a.at ? 1 : THREE.MathUtils.clamp((renderAt - a.at) / (b.at - a.at), 0, 1);
+        r.target.set(THREE.MathUtils.lerp(a.x, b.x, t), THREE.MathUtils.lerp(a.y, b.y, t), THREE.MathUtils.lerp(a.z, b.z, t));
+        r.targetHeading = a.heading + Math.atan2(Math.sin(b.heading - a.heading), Math.cos(b.heading - a.heading)) * t;
+      }
       r.speed = b.speed;
+      if (!r.placed || r.pos.distanceTo(r.target) > 20) { r.pos.copy(r.target); r.heading = r.targetHeading; r.placed = true; }
+      else {
+        // Ease toward the target so corrections never show up as a jump.
+        const k = 1 - Math.exp(-dt * 18);
+        r.pos.lerp(r.target, k);
+        r.heading += Math.atan2(Math.sin(r.targetHeading - r.heading), Math.cos(r.targetHeading - r.heading)) * k;
+      }
     }
     r.kart.group.position.copy(r.pos); r.kart.group.rotation.set(0, r.heading, 0);
     animateKart(r.kart, r.speed, 0, dt, mp.now / 1000);

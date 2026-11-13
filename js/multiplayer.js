@@ -172,8 +172,8 @@ export class Multiplayer {
     if (!this.joined) return;
     if (this.socket?.readyState === WebSocket.OPEN && Date.now() - this.lastMessage > 45000) this.socket.close();
     if (Date.now() - this.lastPing > 20000) this.ping();
-    if (state && this.room?.phase === 'racing' && this.me?.active && this.now >= this.room.startAt && Date.now() - this.lastState >= 1000 / 12) {
-      this.lastState = Date.now(); this.send({ type: 'state', raceId: this.room.raceId, state });
+    if (state && this.room?.phase === 'racing' && this.me?.active && this.now >= this.room.startAt && Date.now() - this.lastState >= 1000 / 15) {
+      this.lastState = Date.now(); this.send({ type: 'state', raceId: this.room.raceId, state: { ...state, t: Math.round(this.now) } });
     }
   }
   finish(time) { this.pendingFinish = { type: 'finish', raceId: this.room.raceId, time }; this.send(this.pendingFinish); }

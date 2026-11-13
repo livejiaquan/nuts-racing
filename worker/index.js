@@ -14,6 +14,7 @@ const selectionOf = m => ({ character: CHARACTERS.includes(m.character) ? m.char
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/api/health') return json({ ok: true, service: 'nuts-racing', time: new Date().toISOString() });
     if (url.pathname === '/api/rooms' && request.method === 'POST') {
       for (let tries = 0; tries < 8; tries++) {
         const bytes = crypto.getRandomValues(new Uint8Array(4));
@@ -47,7 +48,6 @@ export class RaceRoom extends DurableObject {
     super(ctx, env);
     this.ctx = ctx;
     this.players = new Map();
-    this.lastRelay = 0;
     ctx.blockConcurrencyWhile(async () => {
       this.meta = await ctx.storage.get('room');
       for (const ws of ctx.getWebSockets()) {
@@ -142,13 +142,14 @@ export class RaceRoom extends DurableObject {
       const s = m.state;
       if (!s || !['x', 'y', 'z', 'heading', 'speed', 'lap', 'progress'].every(k => Number.isFinite(s[k])) ||
         [s.x, s.y, s.z].some(v => Math.abs(v) > 10000) || Math.abs(s.speed) > 200 || Math.abs(s.heading) > 10000 || s.lap < 0 || s.lap > 3 || Math.abs(s.progress) > 100000) return;
-      p.state = { x: s.x, y: s.y, z: s.z, heading: s.heading, speed: s.speed, lap: s.lap, progress: s.progress, at: now, finishTime: null };
+      const at = Number.isFinite(s.t) && Math.abs(s.t - now) < 1500 ? s.t : now;   // sender clock (already synced to server) removes relay jitter
+      if (p.state && at <= p.state.at) return;
+      p.state = { x: s.x, y: s.y, z: s.z, heading: s.heading, speed: s.speed, lap: s.lap, progress: s.progress, at, finishTime: null };
       racer.progress = s.progress; this.attach(p);
-      // One latest-state batch per ~83 ms, driven by incoming traffic, with no timer keeping the room awake.
-      if (now - this.lastRelay >= 80) {
-        this.lastRelay = now;
-        this.broadcast({ type: 'states', raceId: this.meta.raceId, states: [...this.players.values()].filter(x => this.meta.racers[x.id] && x.state).map(x => ({ id: x.id, ...x.state })) });
-      }
+      // Relay every update straight away: outgoing WebSocket messages are not billed, and skipping
+      // updates is what made remote karts stutter.
+      const relay = JSON.stringify({ type: 'states', raceId: this.meta.raceId, states: [{ id: p.id, ...p.state }] });
+      for (const x of this.players.values()) if (x !== p) { try { x.ws.send(relay); } catch { /* close event cleans up */ } }
       return;
     }
     if (m.type === 'finish' && this.meta.phase === 'racing' && racer && m.raceId === this.meta.raceId && !racer.finishTime && now > this.meta.startAt && Number.isFinite(m.time) && m.time > 0 && m.time <= (now - this.meta.startAt) / 1000 + 1) {
