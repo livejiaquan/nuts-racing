@@ -85,6 +85,7 @@
     return { objects, meshes, geometries: r.info.memory.geometries, textures: r.info.memory.textures, programs: r.info.programs.length };
   }
 
+  const shot = (label) => window.__shot(label);
   function key(type, k) { window.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true })); }
   function click(idOrEl) { const e = typeof idOrEl === 'string' ? $(idOrEl) : idOrEl; if (!e) throw new Error('找不到按鈕 ' + idOrEl); e.click(); }
 
@@ -111,22 +112,22 @@
 
     // ---- 首頁 ----
     frames(30);
-    out.snaps.push(snap('title')); out.doms.push(dom('title')); out.thumbs.push(thumb('title'));
+    out.snaps.push(snap('title')); out.doms.push(dom('title')); out.thumbs.push(thumb('title')); await shot('01-首頁');
     out.world.measureTitle = g.measure();
 
     // ---- 開始流程：小視窗 → 教學卡（第一次）→ 倒數 ----
     click('btn-start');
     $('player-name').value = '測試員'; $('player-name').dispatchEvent(new Event('input'));
-    out.doms.push(dom('start-dialog', ['start-title']));
+    out.doms.push(dom('start-dialog', ['start-title'])); await shot('02-開始視窗');
     frames(5);
     click('btn-go');
-    out.doms.push(dom('tutorial-first'));
+    out.doms.push(dom('tutorial-first')); await shot('03-教學卡');
     frames(5);
     click('tut-go');
     out.doms.push(dom('countdown'));
     frames(150);
     out.snaps.push(snap('countdown-150')); out.thumbs.push(thumb('countdown'));
-    out.doms.push(dom('countdown-mid', ['ctrl-hint', 'countdown']));
+    out.doms.push(dom('countdown-mid', ['ctrl-hint', 'countdown'])); await shot('04-倒數');
 
     // ---- 第一場：自動駕駛跑到結束 ----
     let f = 0, finished = false;
@@ -135,24 +136,25 @@
       frames(1, pilot); f++;
       if (g.state === 'done') finished = true;
       else if (f % 300 === 0) { out.snaps.push(snap('race1-' + f)); }
-      if (f === 600 || f === 2400) { out.thumbs.push(thumb('race1-' + f)); out.doms.push(dom('race1-' + f, ['hud-lap', 'hud-rank', 'hud-nuts', 'hud-street', 'hud-time'])); }
+      if (f === 60 || f === 300 || f === 1200 || f === 1800 || f === 3000 || f === 3600 || f === 4200) await shot('05-比賽-' + String(f).padStart(4, '0'));
+      if (f === 600 || f === 2400) { await shot('05-比賽-' + String(f).padStart(4, '0')); out.thumbs.push(thumb('race1-' + f)); out.doms.push(dom('race1-' + f, ['hud-lap', 'hud-rank', 'hud-nuts', 'hud-street', 'hud-time'])); }
     }
     releaseKeys();
     out.notes.race1Frames = f; out.notes.race1Finished = finished;
     out.snaps.push(snap('race1-end'));
-    out.doms.push(dom('result', ['result-body', 'board-result']));
+    out.doms.push(dom('result', ['result-body', 'result-table', 'board-result'])); await shot('06-衝線瞬間');
     frames(90);
-    out.snaps.push(snap('done-90')); out.thumbs.push(thumb('result'));
+    out.snaps.push(snap('done-90')); out.thumbs.push(thumb('result')); await shot('07-結算');
     out.notes.boardAfterRace1 = localStorage.getItem('nuts-racing-board-v1');
 
     // ---- 回首頁、排行榜 ----
     click('btn-title'); frames(10);
-    click('btn-board'); out.doms.push(dom('board-open', ['board-title'])); frames(3);
+    click('btn-board'); out.doms.push(dom('board-open', ['board-title'])); frames(3); await shot('08-排行榜');
     click('btn-board-close'); frames(3);
 
     // ---- 車庫：每隻內建角色、每款車、每個顏色都換一次 ----
     click('btn-garage'); frames(10);
-    out.doms.push(dom('garage', ['g-stats', 'g-pick']));
+    out.doms.push(dom('garage', ['g-stats', 'g-pick'])); await shot('09-車庫');
     const garageLog = [];
     const nChars = $('g-chars').children.length, nKarts = $('g-karts').children.length;
     for (let i = 0; i < nChars; i++) {
@@ -160,10 +162,14 @@
       if (def.upload) continue;   // 「我的角色」會開選檔視窗，不在自動測試裡點
       click($('g-chars').children[i]); frames(3);
       garageLog.push(['char', def.id, hash($('g-stats').innerHTML + $('g-pick').innerHTML), g.player.tune]);
+      if (window.__shotBinding) frames(40);   // 截圖時等鏡頭轉到位（會多跑幾幀，所以截圖模式不比對 golden）
+      await shot('10-角色-' + def.id);
     }
     for (let i = 0; i < nKarts; i++) {
       click($('g-karts').children[i]); frames(3);
       garageLog.push(['kart', g.KARTS[i].id, hash($('g-stats').innerHTML + $('g-pick').innerHTML), g.player.tune, sceneStats().meshes]);
+      if (window.__shotBinding) frames(40);   // 截圖時等鏡頭轉到位（會多跑幾幀，所以截圖模式不比對 golden）
+      await shot('11-車款-' + g.KARTS[i].id);
     }
     const nCol = $('swatches').children.length;
     for (let i = 0; i < nCol; i++) { click($('swatches').children[i]); frames(2); garageLog.push(['color', i, $('color-name').textContent, g.player.kart.color.getHexString()]); }
@@ -178,15 +184,15 @@
 
     // ---- 設定：每個開關都切一次 ----
     click('btn-settings'); frames(3);
-    out.doms.push(dom('settings'));
+    out.doms.push(dom('settings')); await shot('12-設定');
     const segs = ['seg-quality', 'seg-time', 'seg-face', 'seg-sound'];
     for (const id of segs) {
       const btns = [...document.querySelectorAll('#' + id + ' button')];
       const cur = btns.findIndex((b) => b.classList.contains('on'));
       for (let k = 1; k <= btns.length; k++) { btns[(cur + k) % btns.length].click(); frames(4); if (k === 1) { out.doms.push(dom(id + '-toggled')); if (id === 'seg-time' || id === 'seg-quality') out.thumbs.push(thumb(id + '-toggled')); } }
     }
-    click('mb-sec-head'); frames(2); out.doms.push(dom('mb-open', ['mb-state', 'mb-sec-desc'])); click('mb-sec-head');
-    click('btn-howto'); frames(2); out.doms.push(dom('tutorial-review')); click('tut-go'); frames(2);
+    click('mb-sec-head'); frames(2); out.doms.push(dom('mb-open', ['mb-state', 'mb-sec-desc'])); await shot('13-設定-microbit展開'); click('mb-sec-head');
+    click('btn-howto'); frames(2); out.doms.push(dom('tutorial-review')); await shot('14-重看教學'); click('tut-go'); frames(2);
     click('btn-settings-close'); frames(3);
     out.notes.localStorageKeys = Object.keys(localStorage).sort();
 
@@ -197,13 +203,13 @@
     for (let i = 0; i < 420; i++) frames(1, pilot);
     out.snaps.push(snap('race2-420'));
     key('keydown', 'Escape'); frames(5);
-    out.doms.push(dom('paused'));
+    out.doms.push(dom('paused')); await shot('15-暫停');
     const tPaused = g.time; frames(30);
     out.notes.timeFrozenWhilePaused = g.time === tPaused;
-    click('pause-settings'); frames(3); out.doms.push(dom('paused-settings'));
+    click('pause-settings'); frames(3); out.doms.push(dom('paused-settings')); await shot('16-暫停中開設定');
     key('keydown', 'Escape'); frames(3); out.doms.push(dom('paused-back'));
     click('pause-resume'); for (let i = 0; i < 240; i++) frames(1, pilot);
-    out.snaps.push(snap('race2-660')); out.thumbs.push(thumb('race2'));
+    out.snaps.push(snap('race2-660')); out.thumbs.push(thumb('race2')); await shot('17-第二場');
     click('btn-pause'); frames(3); click('pause-restart'); frames(60);
     out.snaps.push(snap('race2-restart'));
     key('keydown', 'p'); frames(3); click('pause-title'); frames(20);

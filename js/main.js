@@ -832,6 +832,7 @@ function playerName() { return (el.nameInput.value || '').trim() || '無名賽�
 
 function finishRace() {
   player.finishTime = raceTime;
+  player.boost = 0;   // 衝線後加速不再倒數，不清掉的話結算畫面邊緣會一直泛橘
   const entry = { name: playerName(), t: +raceTime.toFixed(2), date: new Date().toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' }), nuts: player.nuts, mb: MBit.MB.connected ? 1 : 0 };
   const board = loadBoard(); board.push(entry); board.sort((a, b) => a.t - b.t); saveBoard(board);
   const myRank = board.findIndex(r => r === entry) + 1;
@@ -842,14 +843,16 @@ function finishRace() {
   for (const r of rivals) rows.push({ name: r.name, time: r.finishTime, prog: progressOf(r), color: r.css });
   rows.sort((a, b) => (a.time && b.time) ? a.time - b.time : (a.time ? -1 : b.time ? 1 : b.prog - a.prog));
   const best = Math.min(...player.laps);
+  // 左邊：名次、時間、圈速、按鈕；右邊：這場的成績表與排行榜
   el.resultBody.innerHTML =
     '<div class="big"><span>' + rank + '</span>第 ' + rank + ' 名</div>' +
     '<div class="total">總時間 ' + fmt(player.finishTime) + '</div>' +
     '<div class="sub">最快單圈 ' + fmt(best) + '　吃到核果 ' + player.nuts + ' 顆</div>' +
-    '<table>' + rows.map((r, i) => '<tr class="' + (r.me ? 'me' : '') + '" style="animation-delay:' + (i * 0.12) + 's"><td>' + (i + 1) + '</td><td><i style="background:' + r.color + '"></i>' + r.name + '</td><td>' + (r.time ? fmt(r.time) : '還在跑') + '</td></tr>').join('') + '</table>' +
     '<div class="laps">' + player.laps.map((t, i) => '第' + (i + 1) + '圈 ' + fmt(t)).join('　') + '</div>' +
     (myRank && myRank <= 10 ? '<div class="newbest">班級排行榜 第 ' + myRank + ' 名' + (myRank === 1 ? '　新紀錄！' : '') + '</div>' : '') +
     '<div class="tip">把名次和時間報給老師登記積分</div>';
+  el.resultTable.innerHTML =
+    '<table>' + rows.map((r, i) => '<tr class="' + (r.me ? 'me' : '') + '" style="animation-delay:' + (i * 0.12) + 's"><td>' + (i + 1) + '</td><td><i style="background:' + r.color + '"></i>' + r.name + '</td><td>' + (r.time ? fmt(r.time) : '還在跑') + '</td></tr>').join('') + '</table>';
   renderBoard(el.boardResult, entry);
   if (myRank === 1) SFX.cheer();
   el.result.classList.remove('hide');

@@ -37,6 +37,14 @@
     if (el) new MutationObserver(() => window.__stages.push([el.textContent, rnd.n])).observe(el, { childList: true, characterData: true, subtree: true });
   });
 
+  // 截圖：run.mjs 加 --shots 時會提供 __shotBinding；頁面叫 __shot(名字) 後等它拍完再繼續。沒開就直接過
+  window.__shotWait = {};
+  window.__shot = (label) => new Promise((res) => {
+    if (!window.__shotBinding) return res();
+    window.__shotWait[label] = res;
+    window.__realRaf(() => window.__realRaf(() => window.__shotBinding(label)));   // 等畫面真的送出去再拍
+  });
+
   window.__errors = [];
   window.addEventListener('error', (e) => window.__errors.push(String(e.message || e.error)));
   window.addEventListener('unhandledrejection', (e) => window.__errors.push('unhandledrejection: ' + String(e.reason && e.reason.message || e.reason)));

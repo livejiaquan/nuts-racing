@@ -26,6 +26,8 @@ const SEED = +opt('--seed', 12345);
 const RUNS = +opt('--runs', MODE === 'bench' ? 5 : 1);
 const GOLDEN = path.resolve(opt('--golden', path.join(HERE, 'golden.json')));
 const OUT = opt('--out', null);
+const SHOTS = opt('--shots', null);          // 給一個資料夾：沿途把每個畫面拍成 PNG
+const SIZE = opt('--size', '1280x720').split('x').map(Number);
 const CHROME = opt('--chrome', process.env.CHROME || ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'].find((p) => fs.existsSync(p)));
 if (!CHROME) { console.error('找不到 Chrome，用 --chrome <路徑> 指定'); process.exit(2); }
 
@@ -62,7 +64,7 @@ class CDP {
   constructor(ws) { this.ws = ws; this.id = 0; this.pending = new Map(); this.events = []; ws.addEventListener('message', (e) => this.onMessage(JSON.parse(e.data))); }
   onMessage(m) {
     if (m.id && this.pending.has(m.id)) { const { resolve, reject } = this.pending.get(m.id); this.pending.delete(m.id); m.error ? reject(new Error(m.error.message)) : resolve(m.result); }
-    else if (m.method) this.events.push(m);
+    else if (m.method) { this.events.push(m); if (this.onEvent) this.onEvent(m); }
   }
   send(method, params = {}) { const id = ++this.id; this.ws.send(JSON.stringify({ id, method, params })); return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject })); }
   async evaluate(expression) {
@@ -74,7 +76,7 @@ class CDP {
 
 async function launchChrome() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nuts-racing-test-'));
-  const proc = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--window-size=1280,720', '--force-device-scale-factor=1', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--enable-precise-memory-info', '--js-flags=--expose-gc', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank'], { stdio: 'ignore' });
+  const proc = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${SIZE[0]},${SIZE[1]}`, '--force-device-scale-factor=1', '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio', '--autoplay-policy=no-user-gesture-required', '--enable-precise-memory-info', '--js-flags=--expose-gc', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', 'about:blank'], { stdio: 'ignore' });
   const portFile = path.join(profile, 'DevToolsActivePort');
   for (let i = 0; i < 200 && !fs.existsSync(portFile); i++) await new Promise((r) => setTimeout(r, 50));
   if (!fs.existsSync(portFile)) { proc.kill(); throw new Error('Chrome 沒有開起來'); }
@@ -93,6 +95,17 @@ async function runOnce(serverPort) {
     const cdp = new CDP(ws);
     await cdp.send('Runtime.enable'); await cdp.send('Page.enable'); await cdp.send('Network.enable');
     await cdp.send('Network.setBlockedURLs', { urls: ['*fonts.googleapis.com*', '*fonts.gstatic.com*'] });   // 外部字型不算在測試裡，離線也能跑
+    if (SHOTS) {
+      fs.mkdirSync(SHOTS, { recursive: true });
+      await cdp.send('Runtime.addBinding', { name: '__shotBinding' });
+      cdp.onEvent = async (m) => {
+        if (m.method !== 'Runtime.bindingCalled' || m.params.name !== '__shotBinding') return;
+        const label = m.params.payload;
+        const shot = await cdp.send('Page.captureScreenshot', { format: 'png' });
+        fs.writeFileSync(path.join(SHOTS, label.replace(/[^\w\u4e00-\u9fff-]/g, '_') + '.png'), Buffer.from(shot.data, 'base64'));
+        await cdp.send('Runtime.evaluate', { expression: `window.__shotWait[${JSON.stringify(label)}]()` });
+      };
+    }
     await cdp.send('Page.navigate', { url: `http://127.0.0.1:${serverPort}/index.html` });
     const script = fs.readFileSync(path.join(HERE, 'harness', MODE === 'bench' ? 'bench.js' : 'scenario.js'), 'utf8');
     await cdp.evaluate('new Promise(r => { if (document.readyState === "complete") r(); else addEventListener("load", r); })');
@@ -145,7 +158,8 @@ try {
     if (!result.notes.race1Finished) problems.push('第一場沒有跑完（自動駕駛 ' + result.notes.race1Frames + ' 幀還沒到終點）');
     if (!result.notes.timeFrozenWhilePaused) problems.push('暫停時比賽時間還在走');
     const summary = `root=${ROOT}\n幀數：第一場 ${result.notes.race1Frames} 幀；亂數呼叫 ${result.notes.rndTotal} 次；快照 ${result.snaps.length} 個、畫面狀態 ${result.doms.length} 個、縮圖 ${result.thumbs.length} 張；${secs} 秒`;
-    if (flag('--update')) {
+    if (SHOTS) { console.log(summary + '\n截圖存在 ' + SHOTS + '（截圖模式會多跑幾幀，不比對 golden）'); if (problems.length) { console.error(problems.join('\n')); exit = 1; } }
+    else if (flag('--update')) {
       if (problems.length) { console.error(summary + '\n不能存成 golden：\n' + problems.join('\n')); exit = 1; }
       else { fs.writeFileSync(GOLDEN, JSON.stringify(result)); console.log(summary + '\n已存成 golden：' + GOLDEN); }
     } else {

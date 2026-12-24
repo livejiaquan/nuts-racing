@@ -6,7 +6,7 @@ export const el = {
   lap: $('hud-lap'), time: $('hud-time'), rank: $('hud-rank'), nuts: $('hud-nuts'), gauge: $('gauge'),
   minimap: $('minimap'), count: $('countdown'), lightsBox: $('lights'), toast: $('toast'),
   banner: $('banner'), boost: $('boost-tag'), hud: $('hud'), driftBar: $('drift-bar'), driftFill: $('drift-fill'),
-  title: $('title'), result: $('result'), resultBody: $('result-body'),
+  title: $('title'), result: $('result'), resultBody: $('result-body'), resultTable: $('result-table'),
   mbState: $('mb-state'), mbBtn: $('mb-connect'), mbBaud: $('mb-baud'),
   tilt: $('tilt-needle'), street: $('hud-street'), colorName: $('color-name'), swatches: $('swatches'),
   tutorial: $('tutorial'), startDlg: $('start-dlg'), startTitle: $('start-title'), nameInput: $('player-name'),

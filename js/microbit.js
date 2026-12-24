@@ -1,5 +1,5 @@
 // micro:bit 方向盤：USB 序列埠（Web Serial）
-// micro:bit 端每行送 "roll,a,b"，roll 是左右傾斜角度（度），a/b 是按鈕 0/1
+// micro:bit 端每行送 "roll,a,b,c"：roll 是左右傾斜角度（度），a/b 是按鈕 0/1，c 是檢查碼
 
 export const MB = {
   port: null, reader: null, connected: false,
@@ -13,7 +13,7 @@ export const MB = {
   status: '未連線（用鍵盤開車）'
 };
 
-// 橋接模式：讀本機 microbit_bridge.py 送出的 SSE 串流，不需要瀏覽器的裝置選擇視窗
+// 橋接模式：讀本機 橋接程式.py 送出的 SSE 串流，不需要瀏覽器的裝置選擇視窗
 export async function connectBridge(url = 'http://127.0.0.1:9413/tilt') {
   if (MB.connected) { await disconnect(); return; }
   const r = await fetch(url.replace('/tilt', '/status'), { cache: 'no-store' }).catch(() => null);
@@ -22,7 +22,7 @@ export async function connectBridge(url = 'http://127.0.0.1:9413/tilt') {
   if (info.error) throw new Error('橋接程式讀不到 micro:bit：' + info.error);
   MB.es = new EventSource(url);
   MB.es.onmessage = (e) => parse(e.data);
-  MB.es.onerror = () => { if (MB.connected) MB.status = '橋接中斷，確認 microbit_bridge.py 還在跑'; };
+  MB.es.onerror = () => { if (MB.connected) MB.status = '橋接中斷，確認 橋接程式.py 還在跑'; };
   MB.connected = true; MB.mode = 'bridge';
   MB.status = '橋接已連（' + (info.port || '') + '），等待資料…';
 }
