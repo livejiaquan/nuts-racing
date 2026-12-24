@@ -128,6 +128,7 @@ function resetRace() {
   for (const n of items.nuts) n.alive = true;
   resetItemBoxes(items.boxes);
   clearHazards(); lastPowerup = null; roulette.t = 0; rouletteEl.classList.add('hide');
+  shieldMesh.visible = false;   // 護盾泡泡只在比賽中每步更新，重新開始或回首頁時要自己關掉
   for (const c of items.cones) { c.hit = 0; c.vel = null; c.rot.set(0, 0, 0); const p = S.p[c.index], r = S.r[c.index]; c.pos.set(p.x + r.x * c.lat, p.y, p.z + r.z * c.lat); }
   syncItems(items, camera.quaternion, camera.position);
   skid.clear();
