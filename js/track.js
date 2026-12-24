@@ -374,7 +374,7 @@ function makeBoostPad() {
 
 // 找彎道：看前後 24 個取樣的航向差。同一條賽道只算一次
 const _corners = new WeakMap();
-export function findCorners(S) {
+function findCorners(S) {
   if (_corners.has(S)) return _corners.get(S);
   const turn = new Float32Array(SAMPLES);
   for (let i = 0; i < SAMPLES; i++) {
