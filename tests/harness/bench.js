@@ -36,7 +36,7 @@
     const g = window.__game;
     if (!g || g.state !== 'title') throw new Error('開機沒有進到首頁 ' + JSON.stringify(window.__errors));
     await sleep(300);
-    ts = now();
+    ts = 1e7;   // 固定的起點（不是真實時鐘）：每幀的 dt 才會逐位元相同，每次跑的物理步數才一樣
     const out = {};
     const gl = g.fx.renderer.getContext();
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');

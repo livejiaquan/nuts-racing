@@ -2,6 +2,7 @@
 // 做法照成熟引擎的習慣：天空用一個 shader 球，從同一個 shader 算出環境貼圖給車漆與水面反射，
 // 時段只是一組參數（太陽方向、顏色、霧、曝光），切換時全部一起換。
 import * as THREE from 'three';
+import { heightToNormalTexture } from './world.js';
 
 export const PRESETS = {
   day: {
@@ -170,18 +171,7 @@ function waterNormalTexture() {
     for (const [dx, dy, f, a] of waves) v += Math.sin((x * dx + y * dy) / N * Math.PI * 2 * f) * a;
     h[y * N + x] = v;
   }
-  const data = new Uint8Array(N * N * 4);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const l = h[y * N + ((x - 1 + N) % N)], r = h[y * N + ((x + 1) % N)], u = h[((y - 1 + N) % N) * N + x], d = h[((y + 1) % N) * N + x];
-    const nx = (l - r) * 1.6, ny = (u - d) * 1.6, nz = 1;
-    const len = Math.hypot(nx, ny, nz);
-    const i = (y * N + x) * 4;
-    data[i] = (nx / len * 0.5 + 0.5) * 255; data[i + 1] = (ny / len * 0.5 + 0.5) * 255; data[i + 2] = (nz / len * 0.5 + 0.5) * 255; data[i + 3] = 255;
-  }
-  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
-  _waterNormal = t;
-  return t;
+  return (_waterNormal = heightToNormalTexture(h, N, 1.6));
 }
 
 // color：水色；sizeX/sizeY：這塊水在世界裡的尺寸（公尺），用來讓波紋大小一致

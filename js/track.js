@@ -1,6 +1,6 @@
 // 賽道：中心線曲線、路面、路緣與人行道、起終點拱門、道具（核果、三角錐、加速板）、高架橋、彎道輪胎牆
 import * as THREE from 'three';
-import { PALETTE, makeCanvasTexture } from './world.js';
+import { PALETTE, makeCanvasTexture, radialTexture, heightToNormalTexture } from './world.js';
 
 import { TRACK } from './osm_data.js';
 
@@ -98,16 +98,7 @@ function asphaltNormal() {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) v += h[((y + dy + N) % N) * N + ((x + dx + N) % N)];
     s[y * N + x] = v / 9;
   }
-  const data = new Uint8Array(N * N * 4);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const l = s[y * N + ((x - 1 + N) % N)], r = s[y * N + ((x + 1) % N)], u = s[((y - 1 + N) % N) * N + x], d = s[((y + 1) % N) * N + x];
-    const nx = (l - r) * 3.0, ny = (u - d) * 3.0, nz = 1, len = Math.hypot(nx, ny, nz);
-    const i = (y * N + x) * 4;
-    data[i] = (nx / len * 0.5 + 0.5) * 255; data[i + 1] = (ny / len * 0.5 + 0.5) * 255; data[i + 2] = (nz / len * 0.5 + 0.5) * 255; data[i + 3] = 255;
-  }
-  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
-  return t;
+  return heightToNormalTexture(s, N, 3.0);
 }
 
 export function buildRoad(S, scene) {
@@ -313,13 +304,7 @@ export function makeNutMesh() {
 
 let _glow = null;
 function glowTex() {
-  if (_glow) return _glow;
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-  grad.addColorStop(0, 'rgba(255,230,160,0.9)'); grad.addColorStop(0.4, 'rgba(255,200,100,0.35)'); grad.addColorStop(1, 'rgba(255,200,100,0)');
-  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-  _glow = new THREE.CanvasTexture(c); return _glow;
+  return _glow || (_glow = radialTexture(128, 4, 64, [[0, 'rgba(255,230,160,0.9)'], [0.4, 'rgba(255,200,100,0.35)'], [1, 'rgba(255,200,100,0)']]));
 }
 
 // 三角錐零件表：底座、錐身、白環

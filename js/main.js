@@ -1,6 +1,6 @@
 // 核果賽車 3D — 主程式
 import * as THREE from 'three';
-import { createRenderer, createScene, addClouds, addLights, followShadow, addGround, addMountains, addTrees } from './world.js';
+import { pick, radialTexture, createRenderer, createScene, addClouds, addLights, followShadow, addGround, addMountains, addTrees } from './world.js';
 import { SAMPLES, buildCurve, sampleCurve, nearest, buildRoad, buildGate, placeItems, syncItems, buildCornerGear, buildBridges, findCorners } from './track.js';
 import { buildKaohsiung } from './kaohsiung.js';
 import { buildCityRoads, buildBuildings, buildStreetFurniture, buildLandmarks, buildCrosswalks, parkTreeSpots, buildParkedCars, buildParkTrees, CITY_RUNS } from './city.js';
@@ -157,14 +157,7 @@ window.addEventListener('keyup', e => { if (typing(e)) return; const k = KEYMAP[
 // ---------- 粒子 ----------
 let _softDot = null;
 function softDot() {
-  if (_softDot) return _softDot;
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(32, 32, 2, 32, 32, 30);
-  grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.5, 'rgba(255,255,255,0.6)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
-  _softDot = new THREE.CanvasTexture(c);
-  return _softDot;
+  return _softDot || (_softDot = radialTexture(64, 2, 30, [[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,0.6)'], [1, 'rgba(255,255,255,0)']]));
 }
 
 class Particles {
@@ -669,7 +662,7 @@ function updateRoulette(dt) {
   if (roulette.t <= 0) return;
   roulette.t -= dt; roulette.tick += dt;
   if (roulette.t > 0) {
-    if (roulette.tick > 0.08) { roulette.tick = 0; const p = POWERUPS[Math.floor(Math.random() * POWERUPS.length)]; rouletteEl.innerHTML = p.icon + '<span>' + p.name + '</span>'; SFX.click(); }
+    if (roulette.tick > 0.08) { roulette.tick = 0; const p = pick(POWERUPS); rouletteEl.innerHTML = p.icon + '<span>' + p.name + '</span>'; SFX.click(); }
   } else {
     const p = roulette.pu; rouletteEl.innerHTML = p.icon + '<span>' + p.name + '</span>'; rouletteEl.classList.add('reveal'); roulette.revealed = true; roulette.hide = 0;
     usePowerup(p);
@@ -910,7 +903,6 @@ blitScene.add(blitQuad);
 const faceEl = document.getElementById('facecam');
 const face = { mood: 'normal', t: 0, glance: 0, tick: 0 };
 function setMood(m, dur) { face.mood = m; face.t = dur; }
-function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
 // 心情：撞到、吃到核果這些事件有時效；沒事件時看有沒有在漂移、後面有沒有車貼上來
 function updateFace(dt) {
   if (face.t > 0) { face.t -= dt; if (face.t <= 0) face.mood = 'normal'; }
@@ -1409,16 +1401,6 @@ let fxSpeed = 0;
 const sunVec = new THREE.Vector3(0.5, 0.5, 0);
 
 // ---------- 開機：分段建場景，進度條有東西動 ----------
-const KENNEY = (() => {
-  const L = [];
-  const add = (dir, names) => names.forEach(n => L.push([n, 'assets/kenney/' + dir + '/' + n + '.glb']));
-  add('commercial', ['building-a', 'building-b', 'building-c', 'building-d', 'building-e', 'building-f', 'building-g', 'building-h', 'building-i', 'building-j', 'building-k', 'building-l', 'building-m', 'building-n', 'building-skyscraper-a', 'building-skyscraper-b', 'building-skyscraper-c', 'building-skyscraper-d', 'building-skyscraper-e']);
-  add('suburban', ['building-type-a', 'building-type-b', 'building-type-c', 'building-type-d', 'building-type-e', 'building-type-f', 'building-type-g', 'building-type-h', 'building-type-i', 'building-type-j', 'building-type-k', 'building-type-l', 'tree-large', 'tree-small']);
-  add('roads', ['light-curved', 'traffic-light']);
-  add('cars', ['sedan', 'taxi', 'van', 'suv', 'hatchback-sports', 'delivery', 'police', 'truck']);
-  return L;
-})();
-
 async function boot() {
   try { await bootStages(); }
   catch (err) {
@@ -1432,7 +1414,7 @@ async function boot() {
 
 async function bootStages() {
   await stage(3, '載入模型（Kenney，CC0）', null);
-  await loadModels(KENNEY, (f) => { if (loadEl.bar) loadEl.bar.style.width = (3 + f * 30) + '%'; });
+  await loadModels((f) => { if (loadEl.bar) loadEl.bar.style.width = (3 + f * 30) + '%'; });
   await stage(34, '天空與光線', () => {
     buildAtmosphere(scene, renderer); clouds = addClouds(scene, 22); lights = addLights(scene); addGround(scene);
     ATMOS.occluders.push(addMountains(scene));
@@ -1456,7 +1438,7 @@ async function bootStages() {
     player = makeRacer(KART_COLORS[sel.color].hex, currentKart());
     player.kart.group.add(shieldMesh);
     for (let i = 0; i < RIVAL_COUNT; i++) {
-      const r = makeRacer(RIVALS[i][1], KARTS[Math.floor(Math.random() * KARTS.length)], CHAR_IDS[Math.floor(Math.random() * CHAR_IDS.length)]);
+      const r = makeRacer(RIVALS[i][1], pick(KARTS), pick(CHAR_IDS));
       r.u = 0; r.lat = 0; r.targetLat = 0; r.base = 0; r.wobble = Math.random() * 10; r.bump = 0; r.name = RIVALS[i][0]; r.wasAhead = true;
       rivals.push(r);
     }
@@ -1559,7 +1541,7 @@ document.getElementById('mb-bridge').addEventListener('click', async () => { try
 document.getElementById('mb-zero').addEventListener('click', () => { MBit.zero(); toast('方向盤已置中'); });
 el.mbBaud.addEventListener('click', () => { el.mbBaud.textContent = String(MBit.toggleBaud()); toast('序列速率改成 ' + MBit.MB.baud + '，請重新連接'); });
 
-if (loadEl.tip) loadEl.tip.textContent = '小提示：' + TIPS[Math.floor(Math.random() * TIPS.length)];
+if (loadEl.tip) loadEl.tip.textContent = '小提示：' + pick(TIPS);
 boot();
 
 // 除錯口（測試用）：window.__game

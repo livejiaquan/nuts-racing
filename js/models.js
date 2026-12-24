@@ -35,7 +35,15 @@ function flatten(gltf) {
   return { geo: merged, mat: m, size, min: bb.min.clone(), max: bb.max.clone() };
 }
 
-export function loadModels(list, onProgress) {
+// 用到的模型，照資料夾（＝貼圖包）分。順序不要動：蓋街屋、擺車是用亂數抽索引，順序變了同一個種子的街景就不同
+export const COMM = ['building-a', 'building-b', 'building-c', 'building-d', 'building-e', 'building-f', 'building-g', 'building-h', 'building-i', 'building-j', 'building-k', 'building-l', 'building-m', 'building-n'];
+export const SKY = ['building-skyscraper-a', 'building-skyscraper-b', 'building-skyscraper-c', 'building-skyscraper-d', 'building-skyscraper-e'];
+export const HOUSE = ['building-type-a', 'building-type-b', 'building-type-c', 'building-type-d', 'building-type-e', 'building-type-f', 'building-type-g', 'building-type-h', 'building-type-i', 'building-type-j', 'building-type-k', 'building-type-l'];
+export const CARS = ['sedan', 'taxi', 'van', 'suv', 'hatchback-sports', 'delivery', 'police', 'truck'];
+const PACKS = { commercial: [...COMM, ...SKY], suburban: [...HOUSE, 'tree-large', 'tree-small'], roads: ['light-curved', 'traffic-light'], cars: CARS };
+
+export function loadModels(onProgress) {
+  const list = Object.entries(PACKS).flatMap(([dir, names]) => names.map(n => [n, 'assets/kenney/' + dir + '/' + n + '.glb']));
   let done = 0;
   return Promise.all(list.map(([name, url]) => new Promise((resolve) => {
     loader.load(url, (gltf) => {

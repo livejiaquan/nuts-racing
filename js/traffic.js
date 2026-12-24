@@ -1,10 +1,10 @@
 // 背景車流：Kenney 的車在左營的背景馬路上來回開，讓城市像活的。只是裝飾，不會撞到玩家。
 // 每種車一個 InstancedMesh，每幀更新矩陣；車走到路的盡頭就掉頭。
 import * as THREE from 'three';
-import { MODELS } from './models.js';
+import { MODELS, CARS } from './models.js';
+import { pick } from './world.js';
 import { distToTrack } from './city.js';
 
-const CARS = ['sedan', 'taxi', 'van', 'suv', 'hatchback-sports', 'delivery', 'police', 'truck'];
 const cars = [];        // {run, d, dir, speed, lane, sc, name, slot, seg}
 const meshes = {};      // name → InstancedMesh
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), s = new THREE.Vector3(), axis = new THREE.Vector3(0, 1, 0);
@@ -35,7 +35,7 @@ export function buildTraffic(scene, runs, S, maxCars = 48) {
     if (cars.length >= maxCars) break;
     const n = Math.min(3, Math.max(1, Math.floor(r.len / 110)));
     for (let k = 0; k < n && cars.length < maxCars; k++) {
-      const name = names[Math.floor(Math.random() * names.length)];
+      const name = pick(names);
       const dir = Math.random() < 0.5 ? 1 : -1;
       cars.push({ run: r, d: Math.random() * r.len, dir, speed: 7 + Math.random() * 6, lane: r.half - 2.6, sc: 4.4 / MODELS[name].size.z, name, slot: (per[name] = (per[name] || 0) + 1) - 1, seg: 0 });
     }

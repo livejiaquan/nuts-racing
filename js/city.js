@@ -1,10 +1,10 @@
 // 城市：照 OpenStreetMap 的左營街道資料畫出其他馬路、街屋、招牌、路燈、蓮池潭、左營車站、核果資訊學苑
 import * as THREE from 'three';
-import { makeCanvasTexture, PALETTE, mergeCones } from './world.js';
+import { makeCanvasTexture, PALETTE, mergeCones, openStrip, pick } from './world.js';
 import { ROADS } from './osm_data.js';
 import { SAMPLES, makeNutMesh } from './track.js';
-import { excluded } from './zones.js';
-import { MODELS, instanceModel } from './models.js';
+import { excluded, segDist } from './zones.js';
+import { MODELS, instanceModel, COMM, SKY, HOUSE, CARS } from './models.js';
 import { makeWaterMaterial } from './atmos.js';
 import { mergeGeometries } from '../lib/addons/utils/BufferGeometryUtils.js';
 
@@ -42,15 +42,6 @@ class Merger {
 }
 
 // ---------- 距離工具 ----------
-function segDist(px, pz, ax, az, bx, bz) {
-  const dx = bx - ax, dz = bz - az;
-  const l2 = dx * dx + dz * dz;
-  let t = l2 ? ((px - ax) * dx + (pz - az) * dz) / l2 : 0;
-  t = Math.max(0, Math.min(1, t));
-  const x = ax + dx * t, z = az + dz * t;
-  return Math.hypot(px - x, pz - z);
-}
-
 // 所有馬路線段（含賽道），之後擺房子要避開
 const allSegs = [];
 export const CITY_RUNS = [];   // 背景馬路切好的連續段 [{pts, half}]，給車流用
@@ -73,24 +64,6 @@ export function distToTrack(S, x, z) {
 }
 
 // ---------- 其他馬路（不是賽道的那些） ----------
-function openStrip(pts, half, y) {
-  const pos = [], idx = [];
-  const n = pts.length;
-  for (let i = 0; i < n; i++) {
-    const p = pts[i];
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
-    let tx = b[0] - a[0], tz = b[1] - a[1];
-    const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
-    const rx = -tz, rz = tx;    // 右向量
-    pos.push(p[0] - rx * half, y, p[1] - rz * half, p[0] + rx * half, y, p[1] + rz * half);
-    if (i < n - 1) { const q = i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setIndex(idx); geo.computeVertexNormals();
-  return geo;
-}
-
 export function buildCityRoads(scene, S) {
   // 一百多條路的人行道與柏油各合成一個幾何（原本每段兩個 mesh，起跑線視角就有 150 多個 draw call）
   const walks = [], roads = [];
@@ -171,12 +144,8 @@ export function buildBuildings(scene, S) {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
 
   let count = 0;
-  const COMM = ['building-a', 'building-b', 'building-c', 'building-d', 'building-e', 'building-f', 'building-g', 'building-h', 'building-i', 'building-j', 'building-k', 'building-l', 'building-m', 'building-n'];
-  const SKY = ['building-skyscraper-a', 'building-skyscraper-b', 'building-skyscraper-c', 'building-skyscraper-d', 'building-skyscraper-e'];
-  const HOUSE = ['building-type-a', 'building-type-b', 'building-type-c', 'building-type-d', 'building-type-e', 'building-type-f', 'building-type-g', 'building-type-h', 'building-type-i', 'building-type-j', 'building-type-k', 'building-type-l'];
   const useModels = !!MODELS['building-a'];
   const slots = {};   // 模型名 → 實例清單
-  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
   const tryPlace = (x, z, ang, nearTrack) => {
     const cx = x, cz = z;
@@ -201,7 +170,7 @@ export function buildBuildings(scene, S) {
       (slots[name] = slots[name] || []).push({ x: cx, z: cz, rotY, scale: sc });
       q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
       if (nearTrack && Math.random() < 0.5) {
-        const sg = signs[Math.floor(Math.random() * signs.length)];
+        const sg = pick(signs);
         const local = new THREE.Vector3(0, Math.min(h - 1.2, 3.2), d / 2 + 0.12).applyQuaternion(q).add(new THREE.Vector3(cx, 0, cz));
         sg.mats.push({ pos: local, q: q.clone(), sw: Math.min(w - 1, 7), sh: 1.8, flip: false });
       }
@@ -225,7 +194,7 @@ export function buildBuildings(scene, S) {
       const along = (i < 8) ? d : w;
       uv.setXY(i, uv.getX(i) * along / 4, uv.getY(i) * floors);
     }
-    color.setHex(WALL_COLORS[Math.floor(Math.random() * WALL_COLORS.length)]);
+    color.setHex(pick(WALL_COLORS));
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang);
     v.set(cx, h / 2, cz);
     m4.compose(v, q, sc);
@@ -233,7 +202,7 @@ export function buildBuildings(scene, S) {
     geo.dispose();
     // 招牌：面向馬路那一面（局部 -z 是朝馬路，因為 ang 由道路法線算）
     if (nearTrack || Math.random() < 0.35) {
-      const s = signs[Math.floor(Math.random() * signs.length)];
+      const s = pick(signs);
       const sw = Math.min(w - 1, 8), sh = 2;
       const local = new THREE.Vector3(0, 2.6, -d / 2 - 0.08).applyQuaternion(q).add(new THREE.Vector3(cx, 0, cz));
       s.mats.push({ pos: local, q: q.clone(), sw, sh });
@@ -391,8 +360,8 @@ export function buildStreetFurniture(scene, S) {
 
 // ---------- 背景馬路上停放的車（Kenney Car Kit） ----------
 export function buildParkedCars(scene, S) {
-  const CARS = ['sedan', 'taxi', 'van', 'suv', 'hatchback-sports', 'delivery', 'police', 'truck'].filter(n => MODELS[n]);   // 載不到的車款就不擺
-  if (!CARS.length) return;
+  const cars = CARS.filter(n => MODELS[n]);   // 載不到的車款就不擺
+  if (!cars.length) return;
   const lists = {};
   for (const s of allSegs) {
     if (s[5]) continue;                       // 賽道不停車
@@ -405,7 +374,7 @@ export function buildParkedCars(scene, S) {
       const side = Math.random() < 0.5 ? -1 : 1;
       const x = ax + tx * d + rx * side * (half - 3.4), z = az + tz * d + rz * side * (half - 3.4);
       if (excluded(x, z, 2) || distToTrack(S, x, z) < 6) continue;
-      const name = CARS[Math.floor(Math.random() * CARS.length)];
+      const name = pick(cars);
       (lists[name] = lists[name] || []).push({ x, y: 0, z, rotY: Math.atan2(tx, tz) + (side > 0 ? Math.PI : 0), scale: 4.4 / MODELS[name].size.z });
     }
   }

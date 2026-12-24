@@ -18,7 +18,7 @@ const RECTS = [
   { x1: -1120, z1: -520, x2: -480, z2: 400, name: '蓮池潭' }
 ];
 
-function segDist(px, pz, ax, az, bx, bz) {
+export function segDist(px, pz, ax, az, bx, bz) {
   const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
   let t = l2 ? ((px - ax) * dx + (pz - az) * dz) / l2 : 0;
   t = Math.max(0, Math.min(1, t));

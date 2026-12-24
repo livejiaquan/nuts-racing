@@ -179,6 +179,55 @@ export function addTrees(scene, positions) {
   return { trunk, crown, crown2 };
 }
 
+// 從陣列隨機挑一個（只叫一次 Math.random）
+export function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+// 徑向漸層的小貼圖（粒子、光暈、車底陰影）。stops：[[位置 0～1, CSS 顏色], …]
+export function radialTexture(size, r0, r1, stops) {
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d'), h = size / 2;
+  const grad = g.createRadialGradient(h, h, r0, h, h, r1);
+  for (const [at, color] of stops) grad.addColorStop(at, color);
+  g.fillStyle = grad; g.fillRect(0, 0, size, size);
+  return new THREE.CanvasTexture(c);
+}
+
+// 高度圖（N×N 的 Float32Array，邊界會繞回）→ 可重複鋪的法線貼圖
+export function heightToNormalTexture(h, N, strength) {
+  const data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const l = h[y * N + ((x - 1 + N) % N)], r = h[y * N + ((x + 1) % N)], u = h[((y - 1 + N) % N) * N + x], d = h[((y + 1) % N) * N + x];
+    const nx = (l - r) * strength, ny = (u - d) * strength, nz = 1, len = Math.hypot(nx, ny, nz);
+    const i = (y * N + x) * 4;
+    data[i] = (nx / len * 0.5 + 0.5) * 255; data[i + 1] = (ny / len * 0.5 + 0.5) * 255; data[i + 2] = (nz / len * 0.5 + 0.5) * 255; data[i + 3] = 255;
+  }
+  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
+  return t;
+}
+
+// 一條折線往兩邊各長 half 寬的平面條帶（背景馬路、河道）。pts：[[x, z], …]；withUv 時 u 橫跨、v 是沿線的公尺數
+export function openStrip(pts, half, y, withUv = false) {
+  const pos = [], idx = [], uv = [];
+  const n = pts.length;
+  let dist = 0;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i];
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    let tx = b[0] - a[0], tz = b[1] - a[1];
+    const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+    const rx = -tz, rz = tx;    // 右向量
+    pos.push(p[0] - rx * half, y, p[1] - rz * half, p[0] + rx * half, y, p[1] + rz * half);
+    if (i < n - 1) { const q = i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+    if (withUv) { if (i) dist += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]); uv.push(0, dist, 1, dist); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  if (withUv) geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  return geo;
+}
+
 export function makeCanvasTexture(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
   draw(c.getContext('2d'), w, h);

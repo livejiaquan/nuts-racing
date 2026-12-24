@@ -1,5 +1,6 @@
 // 卡丁車 + 松鼠駕駛，全部用基本幾何體拼，不需要模型檔
 import * as THREE from 'three';
+import { radialTexture } from './world.js';
 import { mergeGeometries } from '../lib/addons/utils/BufferGeometryUtils.js';
 import { registerEnv } from './atmos.js';
 
@@ -17,14 +18,7 @@ const metal = registerEnv(new THREE.MeshStandardMaterial({ color: 0xBFC4CC, roug
 
 let _blob = null;
 function blobTexture() {
-  if (_blob) return _blob;
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(64, 64, 8, 64, 64, 62);
-  grad.addColorStop(0, 'rgba(0,0,0,0.75)'); grad.addColorStop(0.55, 'rgba(0,0,0,0.35)'); grad.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
-  _blob = new THREE.CanvasTexture(c);
-  return _blob;
+  return _blob || (_blob = radialTexture(128, 8, 62, [[0, 'rgba(0,0,0,0.75)'], [0.55, 'rgba(0,0,0,0.35)'], [1, 'rgba(0,0,0,0)']]));
 }
 
 export function mesh(geo, mat, x = 0, y = 0, z = 0) {

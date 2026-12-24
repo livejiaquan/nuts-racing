@@ -1,6 +1,6 @@
 // 高雄地標：85 大樓、流行音樂中心、高雄港（貨櫃、起重機、海）、駁二倉庫、巨蛋、美麗島站光之穹頂、愛河、旗津燈塔
 import * as THREE from 'three';
-import { makeCanvasTexture, mergeCones } from './world.js';
+import { makeCanvasTexture, mergeCones, openStrip, pick } from './world.js';
 import { RIVER, RIVER_W } from './zones.js';
 import { makeWaterMaterial, ATMOS } from './atmos.js';
 
@@ -62,7 +62,7 @@ function musicCenter(scene, x, z) {
   const colors = [0xF3F6F8, 0xDCE9F5, 0xC7DDF0, 0xEAF1F7];
   const spots = [[0, 0, 44], [26, 10, 30], [-24, 14, 24], [10, -28, 36], [-18, -22, 18], [34, -18, 22], [-36, -6, 14], [8, 30, 20]];
   for (const [dx, dz, h] of spots) {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(12, 14, h, 6), lam(colors[Math.floor(Math.random() * colors.length)]));
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(12, 14, h, 6), lam(pick(colors)));
     m.position.set(dx, h / 2, dz); m.rotation.y = Math.random(); m.castShadow = true; g.add(m);
   }
   // 低矮的波浪棚
@@ -178,20 +178,7 @@ function formosa(scene, x, z) {
 // ---------- 愛河：河道、河岸步道、河上的船與燈 ----------
 function loveRiver(scene) {
   const strip = (half, y, color, rough) => {
-    const pos = [], idx = [];
-    const n = RIVER.length;
-    for (let i = 0; i < n; i++) {
-      const p = RIVER[i], a = RIVER[Math.max(0, i - 1)], b = RIVER[Math.min(n - 1, i + 1)];
-      let tx = b[0] - a[0], tz = b[1] - a[1]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
-      const rx = -tz, rz = tx;
-      pos.push(p[0] - rx * half, y, p[1] - rz * half, p[0] + rx * half, y, p[1] + rz * half);
-      if (i < n - 1) { const q = i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
-    }
-    // uv：u 橫跨河面、v 沿河每公尺（水面的法線貼圖要有 uv 才貼得上）
-    const uv = []; let dist = 0;
-    for (let i = 0; i < n; i++) { if (i) dist += Math.hypot(RIVER[i][0] - RIVER[i - 1][0], RIVER[i][1] - RIVER[i - 1][1]); uv.push(0, dist, 1, dist); }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+    const geo = openStrip(RIVER, half, y, true);   // 水面的法線貼圖要有 uv 才貼得上
     const water = rough < 0.5;
     const m = new THREE.Mesh(geo, water ? makeWaterMaterial(color, half * 2, 1) : new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0 }));
     m.receiveShadow = true; return m;
