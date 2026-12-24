@@ -3,8 +3,9 @@
 //       stats（五項：speed 極速、accel 加速、handling 操控、offroad 越野、weight 重量。車款是 1～5 的本值，角色是加減值）、
 //       build（角色：build(ctx) 回傳 characters.js 那種 { group, tail?, face? }，ctx 有 face 與 driverGroup；
 //             車款：build(colorHex) 回傳 buildKart 那種 { group, wheels, driver, … }）
-import { buildKart } from './kart.js';
+import { buildKart, KART_COLORS } from './kart.js';
 import { buildCharacter } from './characters.js';
+import { KEYS, lsGet, lsSet } from './store.js';
 
 export const STAT_NAMES = [['speed', '極速'], ['accel', '加速'], ['handling', '操控'], ['offroad', '越野'], ['weight', '重量']];
 
@@ -85,3 +86,15 @@ export function totalStats(ch, kart) {
   for (const [k] of STAT_NAMES) out[k] = Math.max(1, Math.min(5, (kart.stats[k] || 0) + (ch.stats[k] || 0)));
   return out;
 }
+
+// 車庫選的東西（記在這台電腦）：角色、車款、顏色（KART_COLORS 的 index）
+export const sel = { character: 'squirrel', kart: KARTS[0].id, color: 0 };
+export function loadGarageSel() {
+  try { Object.assign(sel, JSON.parse(lsGet(KEYS.garage, '{}'))); } catch (e) {}
+  if (!CHARACTERS.find(c => c.id === sel.character)) sel.character = CHARACTERS[0].id;
+  if (!KARTS.find(k => k.id === sel.kart)) sel.kart = KARTS[0].id;
+  sel.color = Math.max(0, Math.min(KART_COLORS.length - 1, sel.color | 0));
+}
+export function saveGarageSel() { lsSet(KEYS.garage, JSON.stringify(sel)); }
+export function currentCharacter() { return CHARACTERS.find(c => c.id === sel.character) || CHARACTERS[0]; }
+export function currentKart() { return KARTS.find(k => k.id === sel.kart) || KARTS[0]; }

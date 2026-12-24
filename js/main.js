@@ -1,21 +1,29 @@
 // 核果賽車 3D — 主程式
 import * as THREE from 'three';
-import { pick, radialTexture, createRenderer, createScene, addClouds, addLights, followShadow, addGround, addMountains, addTrees } from './world.js';
+import { pick, createRenderer, createScene, addClouds, addLights, followShadow, addGround, addMountains, addTrees } from './world.js';
 import { SAMPLES, buildCurve, sampleCurve, nearest, buildRoad, buildGate, placeItems, syncItems, buildCornerGear, buildBridges, findCorners } from './track.js';
 import { buildKaohsiung } from './kaohsiung.js';
 import { buildCityRoads, buildBuildings, buildStreetFurniture, buildLandmarks, buildCrosswalks, parkTreeSpots, buildParkedCars, buildParkTrees, CITY_RUNS } from './city.js';
 import { loadModels, cullByDistance, buildChunks, CHUNKS } from './models.js';
 import { buildAtmosphere, setTimeOfDay, ATMOS, PRESETS, sunOnScreen, updateWater } from './atmos.js';
 import { buildTraffic, updateTraffic } from './traffic.js';
-import { ROADS } from './osm_data.js';
-import { KART_COLORS, animateKart, animateFace, setCharacter } from './kart.js';
+import { KART_COLORS, animateKart, setCharacter } from './kart.js';
 import { buildCharacter, CHAR_IDS } from './characters.js';
-import { CHARACTERS, KARTS, STAT_NAMES, totalStats } from './garage.js';
+import { CHARACTERS, KARTS, STAT_NAMES, totalStats, sel, loadGarageSel, saveGarageSel, currentCharacter, currentKart } from './garage.js';
 import { parseDriver, fitDriver, guessRot, saveDriver, loadSavedDriver, clearSavedDriver } from './driver.js';
 import * as MBit from './microbit.js';
 import { SFX, engineStart, engineUpdate, bgmStart, bgmSet, setMuted, isMuted, skidUpdate, audioState } from './audio.js';
 import { PostFX } from './fx.js';
 import { SkidMarks } from './skid.js';
+import { KEYS, lsGet, lsSet, lsChoice } from './store.js';
+import { el, fmt, toast, showBanner, setLights, setSeg, onSeg, cssHex, errText, esc } from './ui.js';
+import { Particles } from './particles.js';
+import { drawGauge, buildMinimap, drawMinimap } from './hud.js';
+import { say, resetBubbles, updateBubbles } from './bubbles.js';
+import { loadBoard, saveBoard, renderBoard } from './board.js';
+import { inputKind, updateCtrlHint, COACH_LEAD, coach, coachStart, updateCoach, coachReset } from './coach.js';
+import { updateMbUI, updateMbChip, setMbOpen } from './mb_ui.js';
+import { face, setMood, updateFace, drawFaceCam, isFaceOn, setFaceOn } from './facecam.js';
 import { POWERUPS, buildItemBoxes, updateItemBoxes, resetItemBoxes, hitItemBox, pickPowerup, makeBanana, makeMissile } from './powerups.js';
 
 // ---------- 參數（想調手感就改這裡） ----------
@@ -73,9 +81,9 @@ function tuneFrom(stats) {
   };
 }
 const DEFAULT_TUNE = tuneFrom({ speed: 3, accel: 3, handling: 3, offroad: 3, weight: 3 });
-function makeRacer(colorHex, kartDef = KARTS[0], charId = null, face = false) {
+function makeRacer(colorHex, kartDef = KARTS[0], charId = null) {
   const k = kartDef.build(colorHex);
-  if (charId) setCharacter(k, buildCharacter(charId, face));
+  if (charId) setCharacter(k, buildCharacter(charId, false));   // 對手的角色不用表情零件
   scene.add(k.group);
   return {
     kart: k, pos: new THREE.Vector3(), vel: new THREE.Vector3(), heading: 0, speed: 0, prevSpeed: 0,
@@ -86,18 +94,6 @@ function makeRacer(colorHex, kartDef = KARTS[0], charId = null, face = false) {
 }
 
 let player = null;
-// 車庫選的東西（記在這台電腦）：角色、車款、顏色（KART_COLORS 的 index）
-const GARAGE_KEY = 'nuts-racing-garage-v1';
-const sel = { character: 'squirrel', kart: KARTS[0].id, color: 0 };
-function loadGarageSel() {
-  try { Object.assign(sel, JSON.parse(localStorage.getItem(GARAGE_KEY) || '{}')); } catch (e) {}
-  if (!CHARACTERS.find(c => c.id === sel.character)) sel.character = CHARACTERS[0].id;
-  if (!KARTS.find(k => k.id === sel.kart)) sel.kart = KARTS[0].id;
-  sel.color = Math.max(0, Math.min(KART_COLORS.length - 1, sel.color | 0));
-}
-function saveGarageSel() { try { localStorage.setItem(GARAGE_KEY, JSON.stringify(sel)); } catch (e) {} }
-function currentCharacter() { return CHARACTERS.find(c => c.id === sel.character) || CHARACTERS[0]; }
-function currentKart() { return KARTS.find(k => k.id === sel.kart) || KARTS[0]; }
 const rivals = [];
 const RIVALS = [['藍藍', 0x3F8FD6], ['紫紫', 0x8E4FC0], ['黃黃', 0xE8C21A], ['綠綠', 0x2E8B57], ['粉粉', 0xF07AA8], ['青青', 0x1FB7B7], ['白白', 0xF2F2F2], ['棕棕', 0xB5651D]];
 
@@ -154,41 +150,7 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { if (typing(e)) return; const k = KEYMAP[e.key]; if (k) keys[k] = false; });
 
-// ---------- 粒子 ----------
-let _softDot = null;
-function softDot() {
-  return _softDot || (_softDot = radialTexture(64, 2, 30, [[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,0.6)'], [1, 'rgba(255,255,255,0)']]));
-}
-
-class Particles {
-  constructor(count, color, size, additive = false) {
-    this.count = count; this.i = 0;
-    this.pos = new Float32Array(count * 3);
-    this.vel = []; this.life = new Float32Array(count); this.grav = new Float32Array(count);
-    for (let i = 0; i < count; i++) { this.vel.push(new THREE.Vector3()); this.pos[i * 3 + 1] = -100; }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
-    this.mat = new THREE.PointsMaterial({ color, size, map: softDot(), transparent: true, opacity: 0.9, depthWrite: false, sizeAttenuation: true, alphaTest: 0.05, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending });
-    this.points = new THREE.Points(geo, this.mat);
-    this.points.frustumCulled = false;
-    scene.add(this.points);
-  }
-  emit(p, v, life, grav = 2) {
-    const i = this.i; this.i = (this.i + 1) % this.count;
-    this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y; this.pos[i * 3 + 2] = p.z;
-    this.vel[i].copy(v); this.life[i] = life; this.grav[i] = grav;
-  }
-  update(dt) {
-    for (let i = 0; i < this.count; i++) {
-      if (this.life[i] <= 0) continue;
-      this.life[i] -= dt;
-      this.pos[i * 3] += this.vel[i].x * dt; this.pos[i * 3 + 1] += this.vel[i].y * dt; this.pos[i * 3 + 2] += this.vel[i].z * dt;
-      this.vel[i].y += this.grav[i] * dt;
-      if (this.life[i] <= 0) this.pos[i * 3 + 1] = -100;
-    }
-    this.points.geometry.attributes.position.needsUpdate = true;
-  }
-}
+// ---------- 粒子（類別在 particles.js） ----------
 let flame, dust, sparkle, smoke, sparkB, sparkO;
 
 // ---------- 遊戲狀態 ----------
@@ -726,145 +688,7 @@ function updateCamera(dt) {
   camera.updateProjectionMatrix();
 }
 
-// ---------- HUD ----------
-const el = {
-  lap: document.getElementById('hud-lap'), time: document.getElementById('hud-time'), rank: document.getElementById('hud-rank'),
-  nuts: document.getElementById('hud-nuts'), gauge: document.getElementById('gauge'),
-  minimap: document.getElementById('minimap'), count: document.getElementById('countdown'), lightsBox: document.getElementById('lights'), toast: document.getElementById('toast'),
-  banner: document.getElementById('banner'), boost: document.getElementById('boost-tag'), hud: document.getElementById('hud'), driftBar: document.getElementById('drift-bar'), driftFill: document.getElementById('drift-fill'),
-  title: document.getElementById('title'), result: document.getElementById('result'), resultBody: document.getElementById('result-body'),
-  mbState: document.getElementById('mb-state'), mbBtn: document.getElementById('mb-connect'), mbBaud: document.getElementById('mb-baud'),
-  tilt: document.getElementById('tilt-needle'), street: document.getElementById('hud-street'), colorName: document.getElementById('color-name'), swatches: document.getElementById('swatches'),
-  tutorial: document.getElementById('tutorial'), startDlg: document.getElementById('start-dlg'), startTitle: document.getElementById('start-title'), nameInput: document.getElementById('player-name'),
-  settings: document.getElementById('settings'), board: document.getElementById('board-drawer'), mbChip: document.getElementById('mb-chip'), mbChipTilt: document.getElementById('mb-chip-tilt'),
-  mbSec: document.getElementById('mb-sec'), mbSecDesc: document.getElementById('mb-sec-desc'), gear: document.getElementById('btn-gear'),
-  ctrlHint: document.getElementById('ctrl-hint'), coach: document.getElementById('coach'), tutGo: document.getElementById('tut-go'), tutSkip: document.getElementById('tut-skip')
-};
-const gctx = el.gauge.getContext('2d');
-const mctx = el.minimap.getContext('2d');
-
-function fmt(t) {
-  const m = Math.floor(t / 60), s = t - m * 60;
-  return (m > 0 ? m + ':' + (s < 10 ? '0' : '') : '') + s.toFixed(2) + (m > 0 ? '' : ' 秒');
-}
-
-let toastTimer = null;
-function toast(msg) {
-  el.toast.textContent = msg; el.toast.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.toast.classList.remove('show'), 1100);
-}
-let bannerTimer = null;
-function showBanner(text, cls = '', ms = 1800) {
-  el.banner.textContent = text; el.banner.className = 'show ' + cls;
-  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => { el.banner.className = ''; }, ms);
-}
-function setLights(n, go) {
-  const dots = el.lightsBox.children;
-  for (let i = 0; i < dots.length; i++) dots[i].className = go ? 'on go' : (i < n ? 'on' : '');
-}
-
-// 數位式時速表：上排換檔燈、中間大數字、下面一條弧形速度帶，右下三顆狀態燈。沒有指針
-let gaugeSpeed = 0, gaugeBlink = 0;
-function arcSeg(cx, cy, r, a0, a1, color, width, glow) {
-  gctx.strokeStyle = color; gctx.lineWidth = width;
-  gctx.shadowColor = glow ? color : 'transparent'; gctx.shadowBlur = glow ? 10 : 0;
-  gctx.beginPath(); gctx.arc(cx, cy, r, a0, a1); gctx.stroke();
-  gctx.shadowBlur = 0;
-}
-function drawGauge() {
-  const W = el.gauge.width, H = el.gauge.height;
-  gctx.clearRect(0, 0, W, H);
-  const kmh = Math.abs(player.speed) * 2.2, maxK = 170;
-  gaugeSpeed += (kmh - gaugeSpeed) * 0.3;
-  const pct = Math.min(1, gaugeSpeed / maxK);
-  const boosting = player.boost > 0;
-  // 弧形速度帶：圓心在下面，只畫上半圈的一段
-  const cx = W / 2, cy = H - 14, R = 92;
-  const a0 = Math.PI * 1.12, a1 = Math.PI * 1.88;
-  gctx.lineCap = 'round';
-  arcSeg(cx, cy, R, a0, a1, 'rgba(253,246,227,.12)', 16, false);
-  gctx.lineCap = 'butt';
-  const N = 30, span = (a1 - a0), gap = span / N * 0.22;
-  const lit = pct * N;
-  for (let i = 0; i < N; i++) {
-    const f = i / N;
-    const col = boosting ? '#FFB043' : (f < 0.6 ? '#49E07A' : f < 0.82 ? '#FFD34D' : '#FF4B4B');
-    const on = i < lit;
-    const s0 = a0 + span * f + gap / 2, s1 = a0 + span * (i + 1) / N - gap / 2;
-    arcSeg(cx, cy, R, s0, s1, on ? col : 'rgba(253,246,227,.07)', on ? 12 : 8, on && i >= lit - 3);
-  }
-  // 大數字
-  gctx.textAlign = 'center'; gctx.textBaseline = 'alphabetic';
-  gctx.fillStyle = boosting ? '#FFB043' : '#FDF6E3';
-  gctx.shadowColor = boosting ? '#FF9A3C' : 'rgba(0,0,0,.4)'; gctx.shadowBlur = boosting ? 18 : 4;
-  gctx.font = '60px "Russo One",ui-monospace,monospace';
-  gctx.fillText(String(Math.round(gaugeSpeed)), cx, cy - 10);
-  gctx.shadowBlur = 0;
-  gctx.fillStyle = 'rgba(253,246,227,.6)'; gctx.font = '700 11px sans-serif'; gctx.fillText('km/h', cx, cy + 6);
-  // 檔位（左下）
-  const gear = player.speed < 1 ? 'N' : Math.min(6, 1 + Math.floor(kmh / 28));
-  gctx.fillStyle = 'rgba(253,246,227,.1)'; gctx.beginPath(); gctx.roundRect(10, H - 40, 40, 32, 8); gctx.fill();
-  gctx.fillStyle = 'rgba(253,246,227,.6)'; gctx.font = '700 9px sans-serif'; gctx.fillText('檔', 30, H - 30);
-  gctx.fillStyle = '#FDF6E3'; gctx.font = '20px "Russo One",ui-monospace,monospace'; gctx.fillText(String(gear), 30, H - 12);
-  // 狀態燈（右下）：油門、煞車、漂移／加速
-  const lamp = (x, on, color, text) => {
-    gctx.fillStyle = on ? color : 'rgba(253,246,227,.12)';
-    gctx.shadowColor = color; gctx.shadowBlur = on ? 10 : 0;
-    gctx.beginPath(); gctx.arc(x, H - 27, 5, 0, 7); gctx.fill(); gctx.shadowBlur = 0;
-    gctx.fillStyle = on ? '#FFF' : 'rgba(253,246,227,.45)'; gctx.font = '700 9px sans-serif'; gctx.fillText(text, x, H - 10);
-  };
-  lamp(W - 74, player.throttle && gameState === 'race', '#49E07A', '油門');
-  lamp(W - 48, player.braking, '#FF3B3B', '煞車');
-  lamp(W - 22, boosting || player.drift !== 0, player.drift ? '#59C8FF' : '#FF9A3C', player.drift ? '漂移' : '加速');
-  // 換檔燈：上面一排 9 顆，綠→黃→紅，接近極速全部閃藍
-  gaugeBlink += 0.25;
-  const n = 9, litN = Math.round(pct * n), redline = pct > 0.95;
-  for (let i = 0; i < n; i++) {
-    const x = cx - (n - 1) * 11 + i * 22;
-    let col = i < 3 ? '#49E07A' : i < 6 ? '#FFD34D' : '#FF4B4B';
-    let on = i < litN;
-    if (redline) { on = Math.sin(gaugeBlink) > 0; col = '#59C8FF'; }
-    gctx.fillStyle = on ? col : 'rgba(253,246,227,.1)';
-    gctx.shadowColor = col; gctx.shadowBlur = on ? 8 : 0;
-    gctx.beginPath(); gctx.roundRect(x - 7, 8, 14, 7, 3); gctx.fill();
-  }
-  gctx.shadowBlur = 0;
-}
-
-const mini = { base: null, sx: 1, sz: 1, ox: 0, oz: 0 };
-function buildMinimap() {
-  const W = el.minimap.width, H = el.minimap.height;
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const p of S.p) { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z); }
-  const pad = 16;
-  minX -= 120; maxX += 120; minZ -= 120; maxZ += 120;
-  const sc2 = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
-  mini.sx = sc2; mini.sz = sc2; mini.ox = pad - minX * sc2 + ((W - pad * 2) - (maxX - minX) * sc2) / 2; mini.oz = pad - minZ * sc2 + ((H - pad * 2) - (maxZ - minZ) * sc2) / 2;
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const g = c.getContext('2d');
-  g.lineCap = 'round'; g.lineJoin = 'round';
-  g.strokeStyle = 'rgba(253,246,227,.28)'; g.lineWidth = 2;
-  for (const r of ROADS) { g.beginPath(); r.pts.forEach((p, i) => { const x = p[0] * sc2 + mini.ox, y = p[1] * sc2 + mini.oz; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); }
-  g.strokeStyle = 'rgba(253,246,227,.95)'; g.lineWidth = 8; path(g); g.stroke();
-  g.strokeStyle = '#E8743B'; g.lineWidth = 5; path(g); g.stroke();
-  const s0 = S.p[0];
-  g.fillStyle = '#FDF6E3'; g.beginPath(); g.arc(s0.x * sc2 + mini.ox, s0.z * sc2 + mini.oz, 4, 0, 7); g.fill();
-  mini.base = c;
-  function path(g) { g.beginPath(); S.p.forEach((p, i) => { const x = p.x * sc2 + mini.ox, y = p.z * sc2 + mini.oz; i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); }
-}
-function drawMinimap() {
-  const W = el.minimap.width, H = el.minimap.height;
-  mctx.clearRect(0, 0, W, H);
-  mctx.drawImage(mini.base, 0, 0);
-  for (const r of rivals) {
-    mctx.fillStyle = '#' + r.kart.color.getHexString();
-    mctx.beginPath(); mctx.arc(r.pos.x * mini.sx + mini.ox, r.pos.z * mini.sz + mini.oz, 4, 0, 7); mctx.fill();
-  }
-  const px = player.pos.x * mini.sx + mini.ox, pz = player.pos.z * mini.sz + mini.oz;
-  mctx.fillStyle = '#FDF6E3'; mctx.beginPath(); mctx.arc(px, pz, 7, 0, 7); mctx.fill();
-  mctx.fillStyle = '#E8743B'; mctx.beginPath(); mctx.arc(px, pz, 5, 0, 7); mctx.fill();
-}
-
+// ---------- HUD（元素與小工具在 ui.js，時速表與小地圖在 hud.js） ----------
 function updateHUD() {
   el.lap.textContent = Math.max(1, Math.min(player.lap, TOTAL_LAPS)) + ' / ' + TOTAL_LAPS;
   el.time.textContent = fmt(raceTime);
@@ -872,7 +696,7 @@ function updateHUD() {
   el.nuts.textContent = player.nuts;
   el.street.textContent = S.name[player.hint] || '';
   el.boost.classList.toggle('show', player.boost > 0);
-  document.getElementById('vignette').classList.toggle('show', player.boost > 0 && !(fx && fx.enabled));
+  el.vignette.classList.toggle('show', player.boost > 0 && !(fx && fx.enabled));
   // 漂移蓄力條
   const d = player.drift !== 0;
   el.driftBar.classList.toggle('show', d);
@@ -881,151 +705,17 @@ function updateHUD() {
     el.driftFill.style.width = Math.min(100, c / DRIFT_T2 * 100) + '%';
     el.driftFill.className = c >= DRIFT_T2 ? 'orange' : (c >= DRIFT_T1 ? 'blue' : '');
   }
-  drawGauge(); drawMinimap();
-  updateMbUI();
-  const live = MBit.MB.connected && performance.now() - MBit.MB.lastData < 700;
-  el.mbChip.classList.toggle('hide', !live);
-  if (live) el.mbChipTilt.textContent = String(Math.round(MBit.MB.rawRoll - MBit.MB.zero));
-  updateCtrlHint();
+  drawGauge(player, gameState === 'race'); drawMinimap(player, rivals);
+  updateMbUI(); updateMbChip();
+  updateCtrlHint(gameState === 'countdown' || (gameState === 'race' && raceTime < 2));
 }
 
-// ---------- 車手臉部小畫面 ----------
-// 第二支鏡頭架在車頭、往回拍車手的臉，背景就是你後面的路和追上來的車。
-// 畫到一張小的 render target（每兩幀更新一次），再貼到畫面下方中間那一格
-const FACE_KEY = 'nuts-racing-facecam';
-let faceOn = true;
-try { faceOn = localStorage.getItem(FACE_KEY) !== 'off'; } catch (e) {}
-const faceCam = new THREE.PerspectiveCamera(34, 16 / 9, 0.3, 160);
-const faceRT = new THREE.WebGLRenderTarget(352, 198, { type: THREE.HalfFloatType });
-const blitScene = new THREE.Scene(), blitCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-const blitQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: faceRT.texture }));
-blitScene.add(blitQuad);
-const faceEl = document.getElementById('facecam');
-const face = { mood: 'normal', t: 0, glance: 0, tick: 0 };
-function setMood(m, dur) { face.mood = m; face.t = dur; }
-// 心情：撞到、吃到核果這些事件有時效；沒事件時看有沒有在漂移、後面有沒有車貼上來
-function updateFace(dt) {
-  if (face.t > 0) { face.t -= dt; if (face.t <= 0) face.mood = 'normal'; }
-  let glance = 0, worried = false;
-  if (gameState === 'race') {
-    forwardOf(player.heading, tmpF); rightOf(player.heading, tmpR);
-    for (const r of rivals) {
-      tmpV.subVectors(r.pos, player.pos);
-      const back = -tmpV.dot(tmpF), lat = tmpV.dot(tmpR);
-      if (back > 1 && back < 11 && Math.abs(lat) < 7) { worried = true; glance = lat < 0 ? -1 : 1; break; }
-    }
-  }
-  face.glance += (glance - face.glance) * Math.min(1, dt * 4);
-  let mood = face.t > 0 ? face.mood : (player.drift ? 'focus' : (worried ? 'worried' : 'normal'));
-  if (gameState === 'done') mood = computeRank() === 1 ? 'happy' : 'normal';
-  animateFace(player.kart, mood, face.glance, dt);
-  faceEl.dataset.mood = mood;
-}
-function faceVisible() { return faceOn && (gameState === 'countdown' || gameState === 'race') && !tutorialOpen(); }
-function drawFaceCam() {
-  const show = faceVisible();
-  faceEl.classList.toggle('hide', !show);
-  if (!show) return;
-  const r = renderer;
-  face.tick++;
-  if (face.tick % (quality === 'high' ? 2 : 4) === 0) {
-    forwardOf(player.heading, tmpF);
-    const hy = player.kart.driver.position.y + 1.0;   // 角色頭的高度：座位高度加一點
-    faceCam.position.copy(player.pos).addScaledVector(tmpF, 2.9).addScaledVector(UP, hy - 0.05);
-    camLook.copy(player.pos).addScaledVector(tmpF, player.kart.driver.position.z).addScaledVector(UP, hy);
-    faceCam.lookAt(camLook);
-    const sm = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false;   // 陰影貼圖沿用主畫面那張，不重算
-    r.setRenderTarget(faceRT); r.render(scene, faceCam);
-    r.shadowMap.autoUpdate = sm;
-  }
-  // 貼到畫面：只畫在小框那個區域
-  const rect = faceEl.getBoundingClientRect();
-  const x = rect.left + 4, y = window.innerHeight - rect.bottom + 4, w = rect.width - 8, h = rect.height - 8;
-  r.setRenderTarget(null);
-  r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.setScissorTest(true);
-  const ac = r.autoClear; r.autoClear = false;
-  r.render(blitScene, blitCam);
-  r.autoClear = ac; r.setScissorTest(false);
-  const sz = r.getSize(new THREE.Vector2()); r.setViewport(0, 0, sz.x, sz.y);
-}
-
-// ---------- 對話泡泡：車子頭上講話 ----------
-// 每台車一個 div，用主鏡頭把車頭位置投影到畫面上；同一台車 3 秒內只講一句
-const bubbles = [];
-const bubbleBox = document.getElementById('bubbles');
-function bubbleFor(racer) {
-  let b = bubbles.find(x => x.racer === racer);
-  if (!b) { const el = document.createElement('div'); el.className = 'bubble'; bubbleBox.appendChild(el); b = { racer, el, t: 0, cool: 0 }; bubbles.push(b); }
-  return b;
-}
-function say(racer, text, dur = 1.6) {
-  const b = bubbleFor(racer);
-  if (b.cool > 0) return;
-  b.el.textContent = text; b.t = dur; b.cool = 3;
-}
-const _proj = new THREE.Vector3();
-let bubbleLast = performance.now();
-function updateBubbles() {
-  const now = performance.now(), dt = paused ? 0 : Math.min(0.1, (now - bubbleLast) / 1000); bubbleLast = now;
-  const W = window.innerWidth, H = window.innerHeight;
-  for (const b of bubbles) {
-    if (b.cool > 0) b.cool -= dt;
-    if (b.t <= 0 || gameState === 'title' || gameState === 'done') { b.el.classList.remove('show'); continue; }
-    b.t -= dt;
-    _proj.copy(b.racer.pos); _proj.y += 2.9; _proj.project(camera);
-    const dist = b.racer.pos.distanceTo(camera.position);
-    if (_proj.z > 1 || Math.abs(_proj.x) > 1.1 || Math.abs(_proj.y) > 1.1 || dist > 70) { b.el.classList.remove('show'); continue; }
-    const sc = Math.max(0.55, Math.min(1.1, 12 / dist));
-    b.el.style.transform = 'translate(-50%, -100%) translate(' + ((_proj.x + 1) / 2 * W).toFixed(0) + 'px,' + ((1 - _proj.y) / 2 * H).toFixed(0) + 'px) scale(' + sc.toFixed(2) + ')';
-    b.el.classList.add('show');
-  }
-}
-
-// ---------- 教學提示 ----------
-// 現在用什麼在開車：連著 micro:bit 就是 mb，不然是鍵盤
-function inputKind() { return MBit.MB.connected ? 'mb' : 'kb'; }
-const CTRL_HINT = {
-  kb: '<kbd>↑</kbd> 油門<span class="sep">｜</span><kbd>↓</kbd> 煞車<span class="sep">｜</span><kbd>←</kbd><kbd>→</kbd> 轉彎<span class="sep">｜</span>按住 <kbd>↓</kbd> 再轉 = 漂移',
-  mb: '左右傾斜 轉彎<span class="sep">｜</span><span class="mbk b">B</span> 油門<span class="sep">｜</span><span class="mbk a">A</span> 煞車<span class="sep">｜</span>按住 <span class="mbk a">A</span> 再傾斜 = 漂移'
-};
-let ctrlHintKind = '';
-// 倒數 3、2、1 時畫面下方浮一條操作提示，起跑後 2 秒收掉；鍵盤或 micro:bit 版本看當下有沒有連
-function updateCtrlHint() {
-  const show = gameState === 'countdown' || (gameState === 'race' && raceTime < 2);
-  if (show) { const k = inputKind(); if (k !== ctrlHintKind) { ctrlHintKind = k; el.ctrlHint.innerHTML = CTRL_HINT[k]; } }
-  el.ctrlHint.classList.toggle('show', show);
-}
-// 第一場比賽：前兩個彎道前跳「這裡按住 ↓ 試試漂移」，兩個都跳過就記在這台電腦，之後不再出現（設定裡重看教學會再開）
-const COACH_KEY = 'nuts-racing-coach-v1';
-const COACH_LEAD = 70;   // 彎道前幾個取樣開始提示（約 100 公尺，全速大概 2 秒）
-let cornerList = [];
-const coach = { on: false, next: 0, timer: null };
-function coachStart() {
-  let seen = false;
-  try { seen = !!localStorage.getItem(COACH_KEY); } catch (e) {}
-  coach.on = !seen; coach.next = 0;
-}
-function updateCoach() {
-  if (!coach.on || coach.next >= 2 || !cornerList.length) return;
-  const c = cornerList[coach.next];
-  const d = (c.start - player.hint + SAMPLES) % SAMPLES;
-  if (d > COACH_LEAD) return;
-  const left = c.dir > 0;
-  const kb = inputKind() === 'kb';
-  el.coach.innerHTML = '前面' + (left ? '左' : '右') + '彎：按住 ' + (kb ? '<kbd>↓</kbd> 再按 <kbd>' + (left ? '←' : '→') + '</kbd>' : '<span class="mbk">A</span> 再往' + (left ? '左' : '右') + '傾斜') + ' 試試漂移';
-  el.coach.classList.add('show');
-  clearTimeout(coach.timer); coach.timer = setTimeout(() => el.coach.classList.remove('show'), 3200);
-  coach.next++;
-  if (coach.next >= 2) { coach.on = false; try { localStorage.setItem(COACH_KEY, '1'); } catch (e) {} }
-}
-function coachReset() { try { localStorage.removeItem(COACH_KEY); } catch (e) {} }
-// 設定頁 micro:bit 區塊的狀態文字、按鈕字樣、傾斜指針
-function updateMbUI() {
-  el.mbState.textContent = MBit.MB.status;
-  el.mbBtn.textContent = MBit.MB.connected ? '中斷連線' : '連接 micro:bit';
-  el.tilt.style.left = (50 + MBit.MB.steer * 46) + '%';
-  el.mbSecDesc.textContent = MBit.MB.connected ? MBit.MB.status : '用鍵盤玩的話不用管這裡';
-}
+// 車手臉部小畫面（facecam.js）：倒數和比賽中才顯示，教學卡開著時不顯示
+function faceVisible() { return isFaceOn() && (gameState === 'countdown' || gameState === 'race') && !tutorialOpen(); }
+function drawFace() { drawFaceCam(renderer, scene, player, faceVisible(), quality === 'high' ? 2 : 4); }
+function stepFace(dt) { updateFace(dt, player, rivals, gameState, computeRank); }
+function drawBubbles() { updateBubbles(camera, paused, gameState === 'title' || gameState === 'done'); }
+let cornerList = [];   // 給彎道提示用的彎道清單（boot 時算）
 
 // ---------- 流程 ----------
 // 浮層：開始小視窗、設定頁、排行榜。開著的時候 Enter 不會直接開賽
@@ -1041,20 +731,14 @@ function closeOverlays() {
 function showGear(on) { el.gear.classList.toggle('hide', !on); }
 
 // 難度：這批只記住與顯示，數值下一批接
-const DIFF_KEY = 'nuts-racing-difficulty';
 const DIFFICULTIES = { easy: '輕鬆', normal: '普通', hard: '困難' };
-let difficulty = 'normal';
-try { difficulty = DIFFICULTIES[localStorage.getItem(DIFF_KEY)] ? localStorage.getItem(DIFF_KEY) : 'normal'; } catch (e) {}
+let difficulty = lsChoice(KEYS.difficulty, DIFFICULTIES, 'normal');
 function setDifficulty(d) {
   if (!DIFFICULTIES[d]) return;
   difficulty = d;
-  try { localStorage.setItem(DIFF_KEY, d); } catch (e) {}
+  lsSet(KEYS.difficulty, d);
   setSeg('difficulty', d);
 }
-// 分段按鈕（輕鬆／普通／困難、開／關、高／低…）：亮起選到的那顆
-function setSeg(id, v) { document.querySelectorAll('#' + id + ' button').forEach(b => b.classList.toggle('on', b.dataset.v === v)); }
-function onSeg(id, fn) { document.querySelectorAll('#' + id + ' button').forEach(b => b.addEventListener('click', () => { fn(b.dataset.v); SFX.click(); })); }
-
 // 開始比賽的小視窗：名字（記得上次的）、難度、出發
 function openStartDialog() {
   if (gameState !== 'title' || overlayOpen()) return;
@@ -1065,15 +749,14 @@ function openStartDialog() {
 }
 function updateStartTitle() {
   const n = el.nameInput.value.trim();
-  el.startTitle.innerHTML = n ? '以 <span>' + n.replace(/</g, '&lt;') + '</span> 出賽' : '你叫什麼名字？';
+  el.startTitle.innerHTML = n ? '以 <span>' + esc(n) + '</span> 出賽' : '你叫什麼名字？';
 }
 function confirmStart() {
-  try { localStorage.setItem('nuts-racing-name', el.nameInput.value); } catch (e) {}
+  lsSet(KEYS.name, el.nameInput.value);
   el.startDlg.classList.add('hide');
   requestStart();
 }
 
-const TUT_KEY = 'nuts-racing-tutorial-v1';
 let tutorialMode = 'start';   // start：看完就開賽；review：從設定重看，看完回到原來的畫面
 function tutorialOpen() { return !el.tutorial.classList.contains('hide'); }
 function openTutorial(mode) {
@@ -1085,20 +768,18 @@ function openTutorial(mode) {
   el.tutorial.classList.remove('hide'); SFX.click();
 }
 function requestStart() {
-  let seen = false;
-  try { seen = !!localStorage.getItem(TUT_KEY); } catch (e) {}
-  if (!seen) { openTutorial('start'); return; }
+  if (!lsGet(KEYS.tutorial)) { openTutorial('start'); return; }
   startRace();
 }
 function closeTutorial() {
-  try { localStorage.setItem(TUT_KEY, '1'); } catch (e) {}
+  lsSet(KEYS.tutorial, '1');
   el.tutorial.classList.add('hide');
   if (tutorialMode === 'start') startRace();
 }
 
 function startRace() {
   exitGarage(); closeOverlays(); if (paused) togglePause(false);
-  for (const b of bubbles) { b.t = 0; b.cool = 0; b.el.classList.remove('show'); }   // 上一場沒講完的話不要帶到這場
+  resetBubbles();   // 上一場沒講完的話不要帶到這場
   resetRace();
   gameState = 'countdown'; lastCount = 4;
   coachStart(); el.coach.classList.remove('show');
@@ -1111,15 +792,7 @@ function startRace() {
   dyn.t = 0; dyn.frames = 0; dyn.slow = 0;
 }
 
-const BOARD_KEY = 'nuts-racing-board-v1';
-function loadBoard() { try { return JSON.parse(localStorage.getItem(BOARD_KEY) || '[]'); } catch (e) { return []; } }
-function saveBoard(b) { try { localStorage.setItem(BOARD_KEY, JSON.stringify(b.slice(0, 10))); } catch (e) {} }
-function playerName() { return (document.getElementById('player-name').value || '').trim() || '無名賽車手'; }
-function renderBoard(elm, highlight) {
-  const b = loadBoard();
-  if (!b.length) { elm.innerHTML = '<div class="tiny">還沒有人跑完，你來當第一個</div>'; return; }
-  elm.innerHTML = '<table>' + b.map((r, i) => '<tr class="' + (highlight && r.t === highlight.t && r.name === highlight.name ? 'me' : '') + '"><td>' + (i + 1) + '</td><td>' + r.name.replace(/</g, '&lt;') + '</td><td>' + fmt(r.t) + '</td><td class="tiny">' + r.date + '</td></tr>').join('') + '</table>';
-}
+function playerName() { return (el.nameInput.value || '').trim() || '無名賽車手'; }
 
 function finishRace() {
   player.finishTime = raceTime;
@@ -1129,7 +802,7 @@ function finishRace() {
   gameState = 'done';
   SFX.finish(); bgmSet('title');
   const rank = computeRank();
-  const rows = [{ name: '你', time: player.finishTime, prog: progressOf(player), me: true, color: '#' + KART_COLORS[sel.color].hex.toString(16).padStart(6, '0') }];
+  const rows = [{ name: '你', time: player.finishTime, prog: progressOf(player), me: true, color: cssHex(KART_COLORS[sel.color].hex) }];
   for (const r of rivals) rows.push({ name: r.name, time: r.finishTime, prog: progressOf(r), color: '#' + r.kart.color.getHexString() });
   rows.sort((a, b) => (a.time && b.time) ? a.time - b.time : (a.time ? -1 : b.time ? 1 : b.prog - a.prog));
   const best = Math.min(...player.laps);
@@ -1141,7 +814,7 @@ function finishRace() {
     '<div class="laps">' + player.laps.map((t, i) => '第' + (i + 1) + '圈 ' + fmt(t)).join('　') + '</div>' +
     (myRank && myRank <= 10 ? '<div class="newbest">班級排行榜 第 ' + myRank + ' 名' + (myRank === 1 ? '　新紀錄！' : '') + '</div>' : '') +
     '<div class="tip">把名次和時間報給老師登記積分</div>';
-  renderBoard(document.getElementById('board-result'), entry);
+  renderBoard(el.boardResult, entry);
   if (myRank === 1) SFX.cheer();
   el.result.classList.remove('hide');
   el.hud.classList.add('hide');
@@ -1163,7 +836,7 @@ function buildSwatches() {
   KART_COLORS.forEach((c, i) => {
     const b = document.createElement('button');
     b.className = 'swatch' + (i === sel.color ? ' on' : '');
-    b.style.background = '#' + c.hex.toString(16).padStart(6, '0');
+    b.style.background = cssHex(c.hex);
     b.title = c.name;
     b.addEventListener('click', () => { sel.color = i; saveGarageSel(); rebuildPlayer(); SFX.click(); });
     el.swatches.appendChild(b);
@@ -1280,7 +953,7 @@ drvEl.file.addEventListener('change', async (e) => {
   if (f.size > 25 * 1024 * 1024) { driverStatus('檔案超過 25 MB，請匯出小一點的'); return; }
   driverStatus('讀取中…');
   try { await useDriver({ name: f.name, buffer: await f.arrayBuffer(), color: drvEl.color.value, rot: null }, true); SFX.click(); }
-  catch (err) { console.warn(err); driverStatus('讀不進來：' + (err && err.message ? err.message : err)); }
+  catch (err) { console.warn(err); driverStatus('讀不進來：' + errText(err)); }
 });
 drvEl.color.addEventListener('input', () => { for (const m of driver.colorMats) m.color.set(drvEl.color.value); });
 drvEl.color.addEventListener('change', () => { if (driver.rec) { driver.rec.color = drvEl.color.value; saveDriver(driver.rec); } });
@@ -1348,11 +1021,11 @@ function physicsStep(dt) {
     updatePlayer(dt);
     updateRivals(dt);
     updateItems(dt);
-    updateCoach();
-    updateFace(dt);
+    updateCoach(cornerList, player.hint);
+    stepFace(dt);
     updateRoulette(dt);
   } else if (gameState === 'done') {
-    updateRivals(dt); updateItems(dt); updateFace(dt);
+    updateRivals(dt); updateItems(dt); stepFace(dt);
   } else {
     updateItems(dt); MBit.steer(dt);
   }
@@ -1393,8 +1066,8 @@ function frame(now) {
   fxSpeed += (speedTarget - fxSpeed) * Math.min(1, dt * 5);
   sunOnScreen(camera, sunVec);
   fx.render({ boostGlow: player.boost > 0 ? Math.min(1, player.boost) : 0, speed: fxSpeed, time: now / 1000, sun: sunVec, tint: PRESETS[ATMOS.preset].tint });
-  drawFaceCam();
-  updateBubbles();
+  drawFace();
+  drawBubbles();
   requestAnimationFrame(frame);
 }
 let fxSpeed = 0;
@@ -1407,7 +1080,7 @@ async function boot() {
     // 任何一步失敗都要讓學生看得到，不要卡在進度條
     console.error(err);
     if (loadEl.bar) loadEl.bar.style.background = '#D7262C';
-    if (loadEl.pct) loadEl.pct.textContent = '載入失敗：' + (err && err.message ? err.message : err);
+    if (loadEl.pct) loadEl.pct.textContent = '載入失敗：' + errText(err);
     if (loadEl.tip) loadEl.tip.textContent = '請重新整理頁面再試一次（Shift 加重新整理）。還是不行就換 Chrome 或 Edge。';
   }
 }
@@ -1429,8 +1102,8 @@ async function bootStages() {
     items = placeItems(S, scene);
     cornerList = findCorners(S).corners.filter(c => c.start > COACH_LEAD + 10);
     items.boxes = buildItemBoxes(S, scene, items.corners);
-    flame = new Particles(140, 0xFFB347, 0.9); dust = new Particles(160, 0xC9B98A, 1.1); sparkle = new Particles(80, 0xFFF1A8, 0.7); smoke = new Particles(160, 0xE8E6E0, 1.6);
-    sparkB = new Particles(160, 0x59C8FF, 0.55, true); sparkO = new Particles(160, 0xFFB043, 0.6, true);
+    flame = new Particles(scene, 140, 0xFFB347, 0.9); dust = new Particles(scene, 160, 0xC9B98A, 1.1); sparkle = new Particles(scene, 80, 0xFFF1A8, 0.7); smoke = new Particles(scene, 160, 0xE8E6E0, 1.6);
+    sparkB = new Particles(scene, 160, 0x59C8FF, 0.55, true); sparkO = new Particles(scene, 160, 0xFFB043, 0.6, true);
     skid = new SkidMarks(scene);
   });
   await stage(92, '車子進場', () => {
@@ -1443,7 +1116,7 @@ async function bootStages() {
       rivals.push(r);
     }
     applyDriver();   // 開機就把選的角色放上車、算手感（上次上傳的角色由 restoreDriver 之後再換）
-    resetRace(); buildMinimap(); renderGarageUI();
+    resetRace(); buildMinimap(S); renderGarageUI();
     fx = new PostFX(renderer, scene, camera); resize();
   });
   await stage(100, '好了', null);
@@ -1461,19 +1134,19 @@ document.getElementById('btn-settings').addEventListener('click', openSettings);
 document.getElementById('btn-board').addEventListener('click', openBoard);
 el.gear.addEventListener('click', openSettings);
 // 開始小視窗
-try { el.nameInput.value = localStorage.getItem('nuts-racing-name') || ''; } catch (e) {}
+el.nameInput.value = lsGet(KEYS.name, '');
 el.nameInput.addEventListener('input', updateStartTitle);
 document.getElementById('btn-go').addEventListener('click', confirmStart);
 document.getElementById('btn-start-cancel').addEventListener('click', () => { el.startDlg.classList.add('hide'); SFX.click(); });
 el.startDlg.addEventListener('click', e => { if (e.target === el.startDlg) el.startDlg.classList.add('hide'); });   // 點旁邊關掉
 onSeg('difficulty', setDifficulty); setSeg('difficulty', difficulty);
 // 教學卡
-document.getElementById('tut-go').addEventListener('click', closeTutorial);
-document.getElementById('tut-skip').addEventListener('click', closeTutorial);
+el.tutGo.addEventListener('click', closeTutorial);
+el.tutSkip.addEventListener('click', closeTutorial);
 // 排行榜抽屜
-function openBoard() { renderBoard(document.getElementById('board-title')); el.board.classList.add('open'); SFX.click(); }
+function openBoard() { renderBoard(el.boardTitle); el.board.classList.add('open'); SFX.click(); }
 document.getElementById('btn-board-close').addEventListener('click', () => { el.board.classList.remove('open'); SFX.click(); });
-document.getElementById('btn-clear-board').addEventListener('click', () => { if (confirm('清掉這台電腦的排行榜？')) { saveBoard([]); renderBoard(document.getElementById('board-title')); } });
+document.getElementById('btn-clear-board').addEventListener('click', () => { if (confirm('清掉這台電腦的排行榜？')) { saveBoard([]); renderBoard(el.boardTitle); } });
 // 結算
 document.getElementById('btn-again').addEventListener('click', startRace);
 document.getElementById('btn-title').addEventListener('click', backToTitle);
@@ -1508,43 +1181,26 @@ pauseEl.addEventListener('click', e => { if (e.target === pauseEl) togglePause(f
 document.getElementById('btn-settings-close').addEventListener('click', () => { closeOverlays(); SFX.click(); });
 onSeg('seg-sound', v => { setMuted(v === 'off'); setSeg('seg-sound', v); }); setSeg('seg-sound', isMuted() ? 'off' : 'on');
 onSeg('seg-quality', q => { setQuality(q); dyn.slow = 0; }); setSeg('seg-quality', quality);
-onSeg('seg-face', v => { faceOn = v === 'on'; setSeg('seg-face', v); try { localStorage.setItem(FACE_KEY, v); } catch (e) {} }); setSeg('seg-face', faceOn ? 'on' : 'off');
+onSeg('seg-face', v => { setFaceOn(v === 'on'); setSeg('seg-face', v); }); setSeg('seg-face', isFaceOn() ? 'on' : 'off');
 document.getElementById('btn-howto').addEventListener('click', () => openTutorial('review'));
-// micro:bit 區塊：預設收合，點標題展開
-function setMbOpen(open) { el.mbSec.classList.toggle('open', open); }
-document.getElementById('mb-sec-head').addEventListener('click', () => { setMbOpen(!el.mbSec.classList.contains('open')); SFX.click(); });
-
 // 時段：白天／黃昏（記在這台電腦）
-let timeOfDay = 'day';
-try { timeOfDay = PRESETS[localStorage.getItem('nuts-racing-time')] ? localStorage.getItem('nuts-racing-time') : 'day'; } catch (e) {}
+let timeOfDay = lsChoice(KEYS.time, PRESETS, 'day');
 function applyTimeOfDay(name) {
   timeOfDay = name;
   setTimeOfDay(name, { scene, renderer, lights, clouds });
   setSeg('seg-time', timeOfDay);
-  try { localStorage.setItem('nuts-racing-time', name); } catch (e) {}
+  lsSet(KEYS.time, name);
 }
 setSeg('seg-time', timeOfDay);
 onSeg('seg-time', applyTimeOfDay);
 
-const ONLINE = location.protocol === 'https:' && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-if (ONLINE) {
-  document.getElementById('mb-hint').textContent = '傾斜轉彎，B 油門、A 煞車。Chrome／Edge 按「連接 micro:bit」選 mbed Serial Port（最簡單）。電腦有跑橋接程式的話也可以按「用橋接程式連」。板子要先燒好下面的 .hex。';
-}
-
 window.addEventListener('pointerdown', () => { bgmStart(); bgmSet(gameState === 'race' ? 'race' : 'title'); }, { once: true });
 window.addEventListener('keydown', () => { bgmStart(); bgmSet(gameState === 'race' ? 'race' : 'title'); }, { once: true });
-
-el.mbBtn.disabled = !MBit.serialAvailable;
-if (!MBit.serialAvailable) { MBit.MB.status = '這個瀏覽器沒有 Web Serial，請用「橋接」'; }
-el.mbBtn.addEventListener('click', async () => { try { await MBit.connect(); } catch (err) { MBit.MB.status = '連線失敗：' + (err && err.message ? err.message : err); } });
-document.getElementById('mb-bridge').addEventListener('click', async () => { try { await MBit.connectBridge(); } catch (err) { MBit.MB.status = (err && err.message ? err.message : String(err)); } });
-document.getElementById('mb-zero').addEventListener('click', () => { MBit.zero(); toast('方向盤已置中'); });
-el.mbBaud.addEventListener('click', () => { el.mbBaud.textContent = String(MBit.toggleBaud()); toast('序列速率改成 ' + MBit.MB.baud + '，請重新連接'); });
 
 if (loadEl.tip) loadEl.tip.textContent = '小提示：' + pick(TIPS);
 boot();
 
 // 除錯口（測試用）：window.__game
-window.__game = { audioState, driver, useDriver, clearDriver, garage, enterGarage, exitGarage, sel, selectCharacter, rebuildPlayer, CHARACTERS, KARTS, tuneFrom, buildCharacter, openSettings, openStartDialog, openBoard, openTutorial, setMbOpen, setDifficulty, setMood, say, face, drawFaceCam, updateFace, updateBubbles, coach, coachReset, get cornerList() { return cornerList; }, get difficulty() { return difficulty; }, togglePause, get paused() { return paused; }, teleportForward, usePowerup, startRoulette, roulette, hazards, POWERUPS, dyn, applyPixelRatio, updateDynamicRes, applyTimeOfDay, ATMOS, get player() { return player; }, keys, get S() { return S; }, rivals, get items() { return items; }, get state() { return gameState; }, get time() { return raceTime; }, computeRank, nearest, startRace, setQuality, get fx() { return fx; }, step(n = 1) { for (let i = 0; i < n; i++) physicsStep(STEP); }, render() { updateCamera(STEP); syncItems(items, camera.quaternion, camera.position); cullByDistance(camera.position); updateHUD(); fx.render(0); },
+window.__game = { audioState, driver, useDriver, clearDriver, garage, enterGarage, exitGarage, sel, selectCharacter, rebuildPlayer, CHARACTERS, KARTS, tuneFrom, buildCharacter, openSettings, openStartDialog, openBoard, openTutorial, setMbOpen, setDifficulty, setMood, say, face, drawFaceCam: drawFace, updateFace: stepFace, updateBubbles: drawBubbles, coach, coachReset, get cornerList() { return cornerList; }, get difficulty() { return difficulty; }, togglePause, get paused() { return paused; }, teleportForward, usePowerup, startRoulette, roulette, hazards, POWERUPS, dyn, applyPixelRatio, updateDynamicRes, applyTimeOfDay, ATMOS, get player() { return player; }, keys, get S() { return S; }, rivals, get items() { return items; }, get state() { return gameState; }, get time() { return raceTime; }, computeRank, nearest, startRace, setQuality, get fx() { return fx; }, step(n = 1) { for (let i = 0; i < n; i++) physicsStep(STEP); }, render() { updateCamera(STEP); syncItems(items, camera.quaternion, camera.position); cullByDistance(camera.position); updateHUD(); fx.render(0); },
   // 量 draw call：renderer.info 每次 render 會歸零，後製最後一道只有 1 個 call，所以只量場景那一道
   measure() { const r = renderer; r.info.autoReset = false; r.info.reset(); r.setRenderTarget(fx.enabled ? fx.rt : null); r.render(scene, camera); const o = { calls: r.info.render.calls, triangles: r.info.render.triangles, pixelRatio: r.getPixelRatio() }; r.info.autoReset = true; r.setRenderTarget(null); return o; } };
