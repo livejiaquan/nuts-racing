@@ -167,13 +167,25 @@ function getInput(dt) {
   return { steer, gas, brake };
 }
 
+// 玩家的一個物理步。分成幾段依序做，順序不能換：後面的段落會用到前面算好的速度、位置，以及共用的暫存向量 tmpF（車頭方向）、tmpR（右邊）
 function updatePlayer(dt) {
   const inp = getInput(dt);
   const p = player;
   const T = p.tune || DEFAULT_TUNE;
-  const pct = Math.min(1, p.speed / T.maxSpeed);
+  const pct = Math.min(1, p.speed / T.maxSpeed);   // 這一步開始時的速度比例（轉向用）
   p.prevSpeed = p.speed;
+  const drifting = stepDrift(p, T, inp, dt);         // 這一步開始時有沒有在漂移；中途被撞掉也照「有」算完這一步
+  stepControls(p, T, inp, pct, drifting, dt);
+  const n = stepRoad(p, T, drifting, dt);
+  const roadY = stepVertical(p, n, dt);
+  stepLap(p, n);
+  stepPickups(p, T, dt);
+  stepRivalBumps(p, T);
+  emitDriveParticles(p, drifting);
+  stepPose(p, drifting, roadY, dt);
+}
 
+function stepDrift(p, T, inp, dt) {
   // ----- 漂移 -----
   const canDrift = Math.abs(inp.steer) > 0.35 && p.speed > (T.maxSpeed * 0.42) && !p.offroad && !p.airborne && !p.falling;
   if (!p.drift && inp.brake && canDrift) {
@@ -194,8 +206,10 @@ function updatePlayer(dt) {
       p.drift = 0; p.driftCharge = 0;
     }
   }
-  const drifting = p.drift !== 0;
+  return p.drift !== 0;
+}
 
+function stepControls(p, T, inp, pct, drifting, dt) {
   // ----- 轉向：高速時轉得少一點；漂移時往漂移方向多轉、還能用方向微調 -----
   let steerAmount = inp.steer * (1.0 - 0.45 * pct);
   if (drifting) steerAmount = p.drift * 0.55 + inp.steer * 0.55;
@@ -215,7 +229,10 @@ function updatePlayer(dt) {
   else if (p.speed > 0) p.speed = Math.max(0, p.speed - DRAG * dt);
   else if (p.speed < 0) p.speed = Math.min(0, p.speed + DRAG * dt);
   if (p.boost > 0) { p.boost -= dt; p.speed += T.accel * 1.6 * dt; }
+}
 
+// 回傳離車最近的賽道取樣點（多帶一個 absLat：移動前離中線多遠）
+function stepRoad(p, T, drifting, dt) {
   // ----- 路面判定 -----
   const n = nearest(S, p.pos, p.hint);
   p.hint = n.index;
@@ -249,7 +266,13 @@ function updatePlayer(dt) {
   const grip = p.offroad ? 3.5 : (drifting ? 2.6 : 7);
   p.vel.lerp(tmpV, 1 - Math.exp(-dt * grip));
   p.pos.addScaledVector(p.vel, dt);
+  n.absLat = absLat;
+  return n;
+}
 
+// 回傳腳下的路面高度
+function stepVertical(p, n, dt) {
+  const absLat = n.absLat, half = n.w;
   // ----- 垂直 -----
   const roadY = S.p[n.index].y;
   const onRoad = absLat <= half + 2.0;
@@ -269,7 +292,10 @@ function updatePlayer(dt) {
     if (dy < -0.9 && p.speed > 15) { p.airborne = true; p.vy = Math.max(0, p.speed * 0.08); toast('飛起來了！'); p.drift = 0; }
     else p.pos.y += dy * Math.min(1, dt * 14);
   }
+  return roadY;
+}
 
+function stepLap(p, n) {
   // ----- 圈數：累計前進量，倒車回頭再過線不會多算一圈，也不會多記一筆圈速 -----
   let di = n.index - p.prevIndex;
   if (di > SAMPLES / 2) di -= SAMPLES; else if (di < -SAMPLES / 2) di += SAMPLES;
@@ -277,7 +303,9 @@ function updatePlayer(dt) {
   const lapIdx = Math.floor(p.prog / SAMPLES) + 1;   // 0 = 還沒過起跑線，1 = 第一圈…
   if (lapIdx > p.lapMax) onLap(p, lapIdx);
   else p.lap = Math.max(0, lapIdx);
+}
 
+function stepPickups(p, T, dt) {
   // ----- 道具 -----
   for (const nut of items.nuts) {
     if (!nut.alive) continue;
@@ -316,7 +344,9 @@ function updatePlayer(dt) {
       p.boost = 1.6; p.speed = Math.min(T.boostMax, p.speed + 10); SFX.boost(); SFX.whoosh(); toast('加速板！');
     }
   }
+}
 
+function stepRivalBumps(p, T) {
   // ----- 對手碰撞：對方也會被撞開 -----
   for (const r of rivals) {
     const d = r.pos.distanceTo(p.pos);
@@ -330,7 +360,9 @@ function updatePlayer(dt) {
       if (p.speed > r.speed) { p.speed = Math.max(r.speed * 0.8, p.speed * (0.75 + (T.weight - 3) * 0.05)); shake = Math.max(shake, 0.25); SFX.bump(); setMood('ouch', 0.8); if (Math.random() < 0.5) say(r, pick(['別撞我！', '喂！', '小心一點'])); }
     }
   }
+}
 
+function emitDriveParticles(p, drifting) {
   // ----- 粒子 -----
   rightOf(p.heading, tmpR);
   if (p.boost > 0 && p.speed > 20) {
@@ -359,7 +391,9 @@ function updatePlayer(dt) {
       dust.emit(tmpV2, new THREE.Vector3((Math.random() - .5) * 3, 2 + Math.random() * 3, (Math.random() - .5) * 3), 0.7);
     }
   }
+}
 
+function stepPose(p, drifting, roadY, dt) {
   // ----- 懸吊與車身姿態（純視覺） -----
   const accel = (p.speed - p.prevSpeed) / dt;
   const pitchTarget = Math.max(-0.09, Math.min(0.11, -accel * 0.0035)) + (p.airborne || p.falling ? -Math.max(-0.5, Math.min(0.4, p.vy * 0.03)) : 0);
