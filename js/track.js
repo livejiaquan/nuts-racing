@@ -349,7 +349,10 @@ function instanceParts(parts, count, scene) {
   return { meshes, set, flush };
 }
 
-function makeBoostPad() {
+// 加速板：每塊一個平面，貼圖與材質全部共用一份（發光強度每步只要設一次）
+let _padMat = null;
+function boostPadMaterial() {
+  if (_padMat) return _padMat;
   const tex = makeCanvasTexture(256, 256, (c, W, H) => {
     c.fillStyle = '#1E5631'; c.fillRect(0, 0, W, H);
     c.fillStyle = '#7CFF8A';
@@ -359,8 +362,11 @@ function makeBoostPad() {
       c.lineTo(216, y + 60); c.lineTo(128, y + 12); c.lineTo(40, y + 60); c.closePath(); c.fill();
     }
   });
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 5),
-    new THREE.MeshStandardMaterial({ map: tex, emissive: 0x3BFF7A, emissiveMap: tex, emissiveIntensity: 1.0, roughness: 0.5 }));
+  return (_padMat = new THREE.MeshStandardMaterial({ map: tex, emissive: 0x3BFF7A, emissiveMap: tex, emissiveIntensity: 1.0, roughness: 0.5 }));
+}
+const _padGeo = new THREE.PlaneGeometry(4.5, 5);
+function makeBoostPad() {
+  const m = new THREE.Mesh(_padGeo, boostPadMaterial());
   m.rotation.x = -Math.PI / 2;
   m.position.y = 0.06;
   return m;
@@ -438,7 +444,7 @@ export function placeItems(S, scene) {
     pads.push({ mesh: m, index: i, lat: 0 });
   }
   const coneInst = instanceParts(coneParts(), cones.length, scene);
-  return { nuts, cones, pads, corners, nutInst, glow, coneInst };
+  return { nuts, cones, pads, padMat: boostPadMaterial(), corners, nutInst, glow, coneInst };
 }
 
 // 每幀把核果、三角錐的位置寫進 InstancedMesh。camQuat 是鏡頭的旋轉（光暈要面向鏡頭）

@@ -515,7 +515,7 @@ function updateItems(dt) {
     const gy = S.p[c.index].y;
     if (c.pos.y < gy) { c.pos.y = gy; c.vel.y = Math.abs(c.vel.y) * 0.3; c.vel.x *= 0.6; c.vel.z *= 0.6; }
   }
-  for (const s of items.pads) s.mesh.material.emissiveIntensity = 0.9 + Math.sin(raceTime * 6) * 0.5;
+  items.padMat.emissiveIntensity = 0.9 + Math.sin(raceTime * 6) * 0.5;
   landmarks.roofNut.rotation.y += dt * 0.6;
   updateItemBoxes(items.boxes, dt, performance.now() / 1000);
 }
@@ -606,7 +606,7 @@ function missile() {
 }
 // 把一個 Object3D 底下的幾何與材質都釋放掉（不釋放共用的貼圖）
 function disposeObj(o) {
-  o.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material) (Array.isArray(c.material) ? c.material : [c.material]).forEach(m => m.dispose()); });
+  o.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.material) (Array.isArray(c.material) ? c.material : [c.material]).forEach(m => { m.dispose(); ATMOS.envUsers.delete(m); }); });
 }
 function clearHazards() {
   for (const b of hazards.bananas) { scene.remove(b.mesh); disposeObj(b.mesh); }
