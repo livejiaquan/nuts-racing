@@ -21,7 +21,8 @@ const flag = (name) => args.includes(name);
 const opt = (name, def) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : def; };
 
 const ROOT = path.resolve(opt('--root', path.join(HERE, '..')));
-const MODE = flag('--bench') ? 'bench' : 'golden';
+const SCRIPT = opt('--script', null);       // 跑自己寫的頁內腳本（要定義 window.__run），結果印成 JSON
+const MODE = SCRIPT ? 'custom' : flag('--bench') ? 'bench' : 'golden';
 const SEED = +opt('--seed', 12345);
 const RUNS = +opt('--runs', MODE === 'bench' ? 5 : 1);
 const GOLDEN = path.resolve(opt('--golden', path.join(HERE, 'golden.json')));
@@ -43,7 +44,7 @@ function startServer() {
     if (path.relative(base, file).startsWith('..') || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); res.end('not found'); return; }
     let body = fs.readFileSync(file);
     if (base === ROOT && rel === 'index.html') {
-      const inject = `<script>window.__TEST=${JSON.stringify({ seed: SEED, mode: MODE })}</script><script src="/__harness/pre.js"></script>`;
+      const inject = `<script>window.__TEST=${JSON.stringify({ seed: SEED, mode: MODE === 'bench' ? 'bench' : 'golden' })}</script><script src="/__harness/pre.js"></script>`;
       body = Buffer.from(body.toString('utf8').replace(/<head>/i, (m) => m + inject));
     }
     if (base === ROOT && rel === 'lib/three.module.js') {
@@ -107,10 +108,10 @@ async function runOnce(serverPort) {
       };
     }
     await cdp.send('Page.navigate', { url: `http://127.0.0.1:${serverPort}/index.html` });
-    const script = fs.readFileSync(path.join(HERE, 'harness', MODE === 'bench' ? 'bench.js' : 'scenario.js'), 'utf8');
+    const script = fs.readFileSync(SCRIPT || path.join(HERE, 'harness', MODE === 'bench' ? 'bench.js' : 'scenario.js'), 'utf8');
     await cdp.evaluate('new Promise(r => { if (document.readyState === "complete") r(); else addEventListener("load", r); })');
     await cdp.evaluate(script + '\n;0');
-    const result = await cdp.evaluate(MODE === 'bench' ? 'window.__runBench()' : 'window.__runGolden()');
+    const result = await cdp.evaluate(MODE === 'custom' ? 'window.__run()' : MODE === 'bench' ? 'window.__runBench()' : 'window.__runGolden()');
     const consoleErrors = cdp.events.filter((e) => (e.method === 'Runtime.consoleAPICalled' && e.params.type === 'error') || e.method === 'Runtime.exceptionThrown')
       .map((e) => e.method === 'Runtime.exceptionThrown' ? (e.params.exceptionDetails.exception && e.params.exceptionDetails.exception.description || e.params.exceptionDetails.text) : e.params.args.map((a) => a.value || a.description).join(' '));
     ws.close();
@@ -147,7 +148,11 @@ const server = await startServer();
 const port = server.address().port;
 let exit = 0;
 try {
-  if (MODE === 'golden') {
+  if (MODE === 'custom') {
+    const { result, consoleErrors } = await runOnce(port);
+    console.log(JSON.stringify({ result, consoleErrors }));
+    if (consoleErrors.length || (result && result.ok === false)) { console.error('FAIL'); exit = 1; } else console.log('PASS');
+  } else if (MODE === 'golden') {
     const t0 = Date.now();
     const { result, consoleErrors } = await runOnce(port);
     const secs = ((Date.now() - t0) / 1000).toFixed(1);

@@ -117,12 +117,13 @@ function placeOnTrack(racer, index, lat, back = 0) {
 
 function resetRace() {
   placeOnTrack(player, 0, 0, 10);
+  const D = DIFFICULTIES[difficulty];
   rivals.forEach((r, i) => {
     const idx = 8 + Math.floor(i / 2) * 10;
     const lat = (i % 2 ? 1 : -1) * 3.2;
     placeOnTrack(r, idx, lat);
     r.u = idx / SAMPLES; r.lat = lat; r.targetLat = lat; r.wasAhead = true;
-    r.base = MAX_SPEED * (0.78 + 0.03 * i);   // 7 台：0.78～0.96 倍（難度那批再調）
+    r.base = MAX_SPEED * (D.base + D.step * i);   // 7 台從慢到快排開，範圍看難度
   });
   for (const n of items.nuts) n.alive = true;
   resetItemBoxes(items.boxes);
@@ -445,6 +446,7 @@ function onLap(p, lapIdx) {
 
 function updateRivals(dt) {
   const playerProg = progressOf(player);
+  const D = DIFFICULTIES[difficulty];
   for (const r of rivals) {
     // 超車與被超：對手會講話
     const ahead = progressOf(r) > playerProg;
@@ -455,7 +457,7 @@ function updateRivals(dt) {
     }
     const myProg = r.lap * SAMPLES + r.u * SAMPLES;
     const gap = (playerProg - myProg) / SAMPLES;
-    let target = r.base * (1 + Math.max(-0.08, Math.min(0.12, gap * 0.25)));
+    let target = r.base * (1 + Math.max(D.ease, Math.min(D.catchUp, gap * 0.25)));   // 橡皮筋：落後玩家就加速追、領先就放慢等
     if (r.finishTime) target = r.base * 0.6;
     if (r.bump > 0) { r.bump -= dt; target *= 0.7; }
     if (r.zap > 0) { r.zap -= dt; target *= 0.45; }
@@ -493,7 +495,9 @@ function updateRivals(dt) {
 }
 
 function progressOf(p) { return p === player ? p.prog + SAMPLES : p.lap * SAMPLES + p.u * SAMPLES; }   // 兩邊同一個尺：對手從第 1 圈的起跑線算
+let finalRank = 0;   // 衝線當下的名次。結算時其他車還在跑，會開過停在終點的玩家，不能再用位置算
 function computeRank() {
+  if (gameState === 'done') return finalRank;
   const mine = progressOf(player);
   let rank = 1;
   for (const r of rivals) if (progressOf(r) > mine) rank++;
@@ -766,8 +770,13 @@ function closeOverlays() {
 }
 function showGear(on) { el.gear.classList.toggle('hide', !on); }
 
-// 難度：這批只記住與顯示，數值下一批接
-const DIFFICULTIES = { easy: '輕鬆', normal: '普通', hard: '困難' };
+// 難度：對手的速度（最慢那台是玩家極速的 base 倍，每台多 step）和橡皮筋（落後玩家時最多加速 catchUp、領先時最多放慢 ease）。
+// 普通是一直以來的數值；輕鬆整體慢一截、也不太追人；困難最快的幾台比沒加速的玩家還快，要靠核果、加速板和漂移才贏得了
+const DIFFICULTIES = {
+  easy:   { name: '輕鬆', base: 0.66, step: 0.03, catchUp: 0.06, ease: -0.12 },
+  normal: { name: '普通', base: 0.78, step: 0.03, catchUp: 0.12, ease: -0.08 },
+  hard:   { name: '困難', base: 0.86, step: 0.03, catchUp: 0.16, ease: -0.04 }
+};
 let difficulty = lsChoice(KEYS.difficulty, DIFFICULTIES, 'normal');
 function setDifficulty(d) {
   if (!DIFFICULTIES[d]) return;
@@ -836,9 +845,9 @@ function finishRace() {
   const entry = { name: playerName(), t: +raceTime.toFixed(2), date: new Date().toLocaleDateString('zh-TW', { month: 'numeric', day: 'numeric' }), nuts: player.nuts, mb: MBit.MB.connected ? 1 : 0 };
   const board = loadBoard(); board.push(entry); board.sort((a, b) => a.t - b.t); saveBoard(board);
   const myRank = board.findIndex(r => r === entry) + 1;
+  const rank = finalRank = computeRank();
   gameState = 'done';
   SFX.finish(); bgmSet('title');
-  const rank = computeRank();
   const rows = [{ name: '你', time: player.finishTime, prog: progressOf(player), me: true, color: cssHex(KART_COLORS[sel.color].hex) }];
   for (const r of rivals) rows.push({ name: r.name, time: r.finishTime, prog: progressOf(r), color: r.css });
   rows.sort((a, b) => (a.time && b.time) ? a.time - b.time : (a.time ? -1 : b.time ? 1 : b.prog - a.prog));
