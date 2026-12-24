@@ -570,7 +570,7 @@ function teleportForward(meters, color = 0x59C8FF) {
   p.heading = Math.atan2(tj.x, tj.z);
   p.hint = j;   // prevIndex 不動，下一步算圈數時 di 就是往前的格數，過起跑線也會算到
   p.airborne = false; p.vy = 0; p.drift = 0; p.driftCharge = 0; p.spin = 0;
-  p.speed = Math.min(BOOST_MAX, Math.max(p.speed, 20) + 4);
+  p.speed = Math.min(p.tune.boostMax, Math.max(p.speed, 20) + 4);
   forwardOf(p.heading, tmpF); p.vel.copy(tmpF).multiplyScalar(p.speed);
   p.boost = Math.max(p.boost, 0.5);
   p.kart.group.position.copy(p.pos); p.kart.group.rotation.set(0, p.heading, 0);
@@ -587,7 +587,7 @@ function teleportForward(meters, color = 0x59C8FF) {
 const shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(2.6, 18, 12), new THREE.MeshBasicMaterial({ color: 0x59C8FF, transparent: true, opacity: 0.2, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
 shieldMesh.position.y = 1.0; shieldMesh.visible = false;
 function addNuts(n) { player.nuts += n; SFX.nut(); toast('核果 +' + n); for (let i = 0; i < 30; i++) sparkle.emit(player.pos, tmpV2.set((Math.random() - .5) * 8, 3 + Math.random() * 5, (Math.random() - .5) * 8), 0.7); }
-function boost(sec, add) { player.boost = Math.max(player.boost, sec); player.speed = Math.min(BOOST_MAX, player.speed + add); }
+function boost(sec, add) { player.boost = Math.max(player.boost, sec); player.speed = Math.min(player.tune.boostMax, player.speed + add); }
 function shield(sec) { player.shield = sec; }
 function grow(sec) { player.big = sec; }
 function lightning(sec) { for (const r of rivals) { r.zap = sec; r.spinT = Math.max(r.spinT, 0.5); say(r, pick(['啊！', '被電到了', '哇'])); } shake = Math.max(shake, 0.4); }
