@@ -1,7 +1,7 @@
 // 核果賽車 3D — 主程式
 import * as THREE from 'three';
 import { pick, createRenderer, createScene, addClouds, addLights, followShadow, addGround, addMountains, addTrees } from './world.js';
-import { SAMPLES, buildCurve, sampleCurve, nearest, buildRoad, buildGate, placeItems, syncItems, buildCornerGear, buildBridges, findCorners } from './track.js';
+import { SAMPLES, buildCurve, sampleCurve, nearest, buildRoad, buildGate, placeItems, syncItems, buildCornerGear, buildBridges } from './track.js';
 import { buildKaohsiung } from './kaohsiung.js';
 import { buildCityRoads, buildBuildings, buildStreetFurniture, buildLandmarks, buildCrosswalks, parkTreeSpots, buildParkedCars, buildParkTrees, CITY_RUNS } from './city.js';
 import { loadModels, cullByDistance, buildChunks, CHUNKS } from './models.js';
@@ -16,7 +16,7 @@ import { SFX, engineStart, engineUpdate, bgmStart, bgmSet, setMuted, isMuted, sk
 import { PostFX } from './fx.js';
 import { SkidMarks } from './skid.js';
 import { KEYS, lsGet, lsSet, lsChoice } from './store.js';
-import { el, fmt, toast, showBanner, setLights, setSeg, onSeg, cssHex, errText, esc } from './ui.js';
+import { el, fmt, setText, toast, showBanner, setLights, setSeg, onSeg, cssHex, errText, esc } from './ui.js';
 import { Particles } from './particles.js';
 import { drawGauge, buildMinimap, drawMinimap } from './hud.js';
 import { say, resetBubbles, updateBubbles } from './bubbles.js';
@@ -62,8 +62,8 @@ resize();
 const loadEl = { box: document.getElementById('loading'), bar: document.getElementById('load-bar'), tip: document.getElementById('load-tip'), pct: document.getElementById('load-pct') };
 const TIPS = ['按住煞車進彎可以漂移，放開會加速', '核果在彎道裡會擺在內側，照著吃就是賽車線', '綠色加速板踩中央最有效', '港景高架沒有護欄，衝太快會掉下去', 'micro:bit 擺平按「校正置中」再開', '撞到三角錐會打滑，看到橘色箭頭先減速'];
 async function stage(pct, text, fn) {
-  if (loadEl.bar) loadEl.bar.style.width = pct + '%';
-  if (loadEl.pct) loadEl.pct.textContent = text;
+  loadEl.bar.style.width = pct + '%';
+  loadEl.pct.textContent = text;
   await new Promise(r => setTimeout(r, 0));
   if (fn) fn();
 }
@@ -125,11 +125,11 @@ function resetRace() {
     r.base = MAX_SPEED * (0.78 + 0.03 * i);   // 7 台：0.78～0.96 倍（難度那批再調）
   });
   for (const n of items.nuts) n.alive = true;
-  if (items.boxes) resetItemBoxes(items.boxes);
+  resetItemBoxes(items.boxes);
   clearHazards(); lastPowerup = null; roulette.t = 0; rouletteEl.classList.add('hide');
   for (const c of items.cones) { c.hit = 0; c.vel = null; c.rot.set(0, 0, 0); const p = S.p[c.index], r = S.r[c.index]; c.pos.set(p.x + r.x * c.lat, p.y, p.z + r.z * c.lat); }
   syncItems(items, camera.quaternion, camera.position);
-  if (skid) skid.clear();
+  skid.clear();
   raceTime = 0; countdown = 3.99; prevLapTime = 0;
 }
 
@@ -157,7 +157,7 @@ let flame, dust, sparkle, smoke, sparkB, sparkO;
 let gameState = 'loading';   // loading | title | countdown | race | done
 let raceTime = 0, countdown = 0, lastCount = 4, prevLapTime = 0;
 let shake = 0, hitSlow = 0;
-const tmpF = new THREE.Vector3(), tmpR = new THREE.Vector3(), tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpW = new THREE.Vector3();
+const tmpF = new THREE.Vector3(), tmpR = new THREE.Vector3(), tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpW = new THREE.Vector3(), tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
 
 function getInput(dt) {
   const tilt = MBit.steer(dt);
@@ -320,14 +320,14 @@ function stepPickups(p, T, dt) {
     if (c.hit > 0) continue;
     if (c.pos.distanceToSquared(p.pos) < 1.9 * 1.9 && p.speed > 6) {
       c.hit = 2.5;
-      c.vel = tmpF.clone().multiplyScalar(p.speed * 0.5).add(new THREE.Vector3((Math.random() - .5) * 6, 9, 0));
+      c.vel = tmpF.clone().multiplyScalar(p.speed * 0.5).add(tmpA.set((Math.random() - .5) * 6, 9, 0));
       c.spin = (Math.random() - .5) * 10;
       if (p.shield > 0 || p.big > 0) { SFX.bump(); toast(p.big > 0 ? '踩扁！' : '護盾擋住了'); continue; }
       p.speed *= 0.5; p.spin = 0.45; p.boost = 0; shake = 0.5; hitSlow = 0.12; p.drift = 0;
       SFX.cone(); toast('撞到三角錐！'); setMood('ouch', 1.3); say(player, pick(['哎呀', '誰放的！', '啊']));
     }
   }
-  if (items.boxes && !p.falling && roulette.t <= 0) {
+  if (!p.falling && roulette.t <= 0) {
     if (hitItemBox(items.boxes, p.pos)) {
       const f = (computeRank() - 1) / RIVAL_COUNT;   // 0 = 第一名，1 = 最後一名
       startRoulette(pickPowerup(f, lastPowerup));
@@ -367,28 +367,28 @@ function emitDriveParticles(p, drifting) {
   rightOf(p.heading, tmpR);
   if (p.boost > 0 && p.speed > 20) {
     for (let i = 0; i < 3; i++) {
-      tmpV2.copy(p.pos).addScaledVector(tmpF, -2.1).add(new THREE.Vector3((Math.random() - .5) * 0.9, 0.65, 0));
-      flame.emit(tmpV2, new THREE.Vector3((Math.random() - .5) * 2 - tmpF.x * 6, 1 + Math.random() * 2, (Math.random() - .5) * 2 - tmpF.z * 6), 0.35);
+      tmpV2.copy(p.pos).addScaledVector(tmpF, -2.1).add(tmpA.set((Math.random() - .5) * 0.9, 0.65, 0));
+      flame.emit(tmpV2, tmpB.set((Math.random() - .5) * 2 - tmpF.x * 6, 1 + Math.random() * 2, (Math.random() - .5) * 2 - tmpF.z * 6), 0.35);
     }
   }
   if ((p.braking && p.speed > 18) || drifting) {
     for (let i = 0; i < (drifting ? 2 : 4); i++) {
       const side = i % 2 ? 1 : -1;
-      tmpV2.copy(p.pos).addScaledVector(tmpF, -1.3).addScaledVector(tmpR, side * 1.15).add(new THREE.Vector3(0, 0.25, 0));
-      smoke.emit(tmpV2, new THREE.Vector3((Math.random() - .5) * 2.5 - tmpF.x * 3, 1.2 + Math.random() * 2, (Math.random() - .5) * 2.5 - tmpF.z * 3), 0.55);
+      tmpV2.copy(p.pos).addScaledVector(tmpF, -1.3).addScaledVector(tmpR, side * 1.15).add(tmpA.set(0, 0.25, 0));
+      smoke.emit(tmpV2, tmpB.set((Math.random() - .5) * 2.5 - tmpF.x * 3, 1.2 + Math.random() * 2, (Math.random() - .5) * 2.5 - tmpF.z * 3), 0.55);
     }
   }
   if (drifting && !p.airborne) {
     // 火花從外側後輪噴出來；蓄力越久顏色越燙
     const outer = -p.drift;   // 左漂（drift=-1）外側是右輪
-    tmpV2.copy(p.pos).addScaledVector(tmpF, -1.2).addScaledVector(tmpR, outer * 1.2).add(new THREE.Vector3(0, 0.15, 0));
+    tmpV2.copy(p.pos).addScaledVector(tmpF, -1.2).addScaledVector(tmpR, outer * 1.2).add(tmpA.set(0, 0.15, 0));
     const sys = p.driftCharge >= DRIFT_T2 ? sparkO : (p.driftCharge >= DRIFT_T1 ? sparkB : null);
-    if (sys) for (let i = 0; i < 4; i++) sys.emit(tmpV2, new THREE.Vector3((Math.random() - .5) * 4 - tmpF.x * 8 + tmpR.x * outer * 3, 1 + Math.random() * 3, (Math.random() - .5) * 4 - tmpF.z * 8 + tmpR.z * outer * 3), 0.3, -12);
+    if (sys) for (let i = 0; i < 4; i++) sys.emit(tmpV2, tmpB.set((Math.random() - .5) * 4 - tmpF.x * 8 + tmpR.x * outer * 3, 1 + Math.random() * 3, (Math.random() - .5) * 4 - tmpF.z * 8 + tmpR.z * outer * 3), 0.3, -12);
   }
   if (p.offroad && p.speed > 5) {
     for (let i = 0; i < 2; i++) {
-      tmpV2.copy(p.pos).addScaledVector(tmpF, -1.2).add(new THREE.Vector3((Math.random() - .5) * 2.4, 0.3, (Math.random() - .5) * 2.4));
-      dust.emit(tmpV2, new THREE.Vector3((Math.random() - .5) * 3, 2 + Math.random() * 3, (Math.random() - .5) * 3), 0.7);
+      tmpV2.copy(p.pos).addScaledVector(tmpF, -1.2).add(tmpA.set((Math.random() - .5) * 2.4, 0.3, (Math.random() - .5) * 2.4));
+      dust.emit(tmpV2, tmpB.set((Math.random() - .5) * 3, 2 + Math.random() * 3, (Math.random() - .5) * 3), 0.7);
     }
   }
 }
@@ -406,7 +406,6 @@ function stepPose(p, drifting, roadY, dt) {
 
   p.kart.group.position.copy(p.pos); p.kart.group.position.y += p.susp;
   p.kart.group.rotation.set(p.pitch, p.heading + p.visYaw, roll, 'YXZ');
-  p.kart.group.updateMatrixWorld();
   animateKart(p.kart, p.speed, p.steer, dt, raceTime, p.braking || drifting);
 
   // ----- 輪胎痕 -----
@@ -518,7 +517,7 @@ function updateItems(dt) {
   }
   for (const s of items.pads) s.mesh.material.emissiveIntensity = 0.9 + Math.sin(raceTime * 6) * 0.5;
   landmarks.roofNut.rotation.y += dt * 0.6;
-  if (items.boxes) updateItemBoxes(items.boxes, dt, performance.now() / 1000);
+  updateItemBoxes(items.boxes, dt, performance.now() / 1000);
 }
 
 // ---------- 道具效果 ----------
@@ -574,7 +573,7 @@ function teleportForward(meters, color = 0x59C8FF) {
   dashBeam.show(from, p.pos, color);
   for (let i = 0; i < 48; i++) {
     tmpV2.lerpVectors(from, p.pos, i / 48); tmpV2.y += 0.5 + Math.random() * 0.8;
-    sparkB.emit(tmpV2, new THREE.Vector3((Math.random() - .5) * 5, 1 + Math.random() * 3, (Math.random() - .5) * 5), 0.55, -6);
+    sparkB.emit(tmpV2, tmpB.set((Math.random() - .5) * 5, 1 + Math.random() * 3, (Math.random() - .5) * 5), 0.55, -6);
   }
   shake = Math.max(shake, 0.2);
   return true;
@@ -723,12 +722,14 @@ function updateCamera(dt) {
 }
 
 // ---------- HUD（元素與小工具在 ui.js，時速表與小地圖在 hud.js） ----------
+let hudRank = 0;
 function updateHUD() {
-  el.lap.textContent = Math.max(1, Math.min(player.lap, TOTAL_LAPS)) + ' / ' + TOTAL_LAPS;
+  setText(el.lap, Math.max(1, Math.min(player.lap, TOTAL_LAPS)) + ' / ' + TOTAL_LAPS);
   el.time.textContent = fmt(raceTime);
-  el.rank.innerHTML = computeRank() + '<small>/' + (RIVAL_COUNT + 1) + '</small>';
-  el.nuts.textContent = player.nuts;
-  el.street.textContent = S.name[player.hint] || '';
+  const rank = computeRank();
+  if (rank !== hudRank) { hudRank = rank; el.rank.innerHTML = rank + '<small>/' + (RIVAL_COUNT + 1) + '</small>'; }
+  setText(el.nuts, player.nuts);
+  setText(el.street, S.name[player.hint] || '');
   el.boost.classList.toggle('show', player.boost > 0);
   el.vignette.classList.toggle('show', player.boost > 0 && !(fx && fx.enabled));
   // 漂移蓄力條
@@ -739,8 +740,8 @@ function updateHUD() {
     el.driftFill.style.width = Math.min(100, c / DRIFT_T2 * 100) + '%';
     el.driftFill.className = c >= DRIFT_T2 ? 'orange' : (c >= DRIFT_T1 ? 'blue' : '');
   }
-  drawGauge(player, gameState === 'race'); drawMinimap(player, rivals);
-  updateMbUI(); updateMbChip();
+  if (!el.hud.classList.contains('hide')) { drawGauge(player, gameState === 'race'); drawMinimap(player, rivals); }
+  refreshMbUI(); updateMbChip();
   updateCtrlHint(gameState === 'countdown' || (gameState === 'race' && raceTime < 2));
 }
 
@@ -748,6 +749,7 @@ function updateHUD() {
 function faceVisible() { return isFaceOn() && (gameState === 'countdown' || gameState === 'race') && !tutorialOpen(); }
 function drawFace() { drawFaceCam(renderer, scene, player, faceVisible(), quality === 'high' ? 2 : 4); }
 function stepFace(dt) { updateFace(dt, player, rivals, gameState, computeRank); }
+function refreshMbUI() { if (!el.settings.classList.contains('hide')) updateMbUI(); }   // micro:bit 區塊在設定頁裡，開著才需要更新
 function drawBubbles() { updateBubbles(camera, paused, gameState === 'title' || gameState === 'done'); }
 let cornerList = [];   // 給彎道提示用的彎道清單（boot 時算）
 
@@ -837,7 +839,7 @@ function finishRace() {
   SFX.finish(); bgmSet('title');
   const rank = computeRank();
   const rows = [{ name: '你', time: player.finishTime, prog: progressOf(player), me: true, color: cssHex(KART_COLORS[sel.color].hex) }];
-  for (const r of rivals) rows.push({ name: r.name, time: r.finishTime, prog: progressOf(r), color: '#' + r.kart.color.getHexString() });
+  for (const r of rivals) rows.push({ name: r.name, time: r.finishTime, prog: progressOf(r), color: r.css });
   rows.sort((a, b) => (a.time && b.time) ? a.time - b.time : (a.time ? -1 : b.time ? 1 : b.prog - a.prog));
   const best = Math.min(...player.laps);
   el.resultBody.innerHTML =
@@ -1004,14 +1006,14 @@ async function restoreDriver() {
 let quality = 'high';
 // 動態解析度：每 0.5 秒看平均幀時間，太慢就把 pixelRatio 降 0.1（最低 0.75），夠快就升回來（最高 1.5 或螢幕的 DPR）
 // 升的門檻用 17.5 ms 而不是 13 ms：60 Hz 螢幕 vsync 之下，順的時候每幀就是 16.7 ms，13 ms 永遠等不到
-const dyn = { t: 0, frames: 0, pr: Math.min(window.devicePixelRatio, 1.5), max: Math.min(window.devicePixelRatio, 1.5), min: 0.75, slow: 0, auto: true };
+const dyn = { t: 0, frames: 0, pr: Math.min(window.devicePixelRatio, 1.5), max: Math.min(window.devicePixelRatio, 1.5), min: 0.75, slow: 0 };
 function applyPixelRatio(pr) {
   dyn.pr = Math.round(pr * 10) / 10;
   renderer.setPixelRatio(dyn.pr);
   resize();   // 會一起叫 fx.setSize
 }
 function updateDynamicRes(dt) {
-  if (!dyn.auto || gameState === 'loading') return;
+  if (gameState === 'loading') return;
   if (dt > 0.25) return;   // 分頁切回來的那一幀不算
   dyn.t += dt; dyn.frames++;
   if (dyn.t < 0.5) return;
@@ -1090,7 +1092,7 @@ function frame(now) {
   followShadow(lights.sun, shadowAt, ATMOS.sunDir);
   engineUpdate(Math.min(1, Math.abs(player.speed) / MAX_SPEED), gameState === 'race' && !paused);
   skidUpdate(gameState === 'race' && !paused && (player.drift !== 0 || (Math.abs(player.steer) > 0.55 && player.speed > MAX_SPEED * 0.55) || (player.braking && player.speed > 20)) && !player.offroad);
-  if (gameState !== 'title') updateHUD(); else updateMbUI();
+  if (gameState !== 'title') updateHUD(); else refreshMbUI();
 
   updateDynamicRes(rawDt);
 
@@ -1098,7 +1100,7 @@ function frame(now) {
   const sp = gameState === 'race' ? Math.abs(player.speed) / MAX_SPEED : 0;
   const speedTarget = Math.min(1, THREE.MathUtils.smoothstep(sp, 0.7, 1.0) * 0.8 + (gameState === 'race' && player.boost > 0 ? 0.5 : 0));
   fxSpeed += (speedTarget - fxSpeed) * Math.min(1, dt * 5);
-  sunOnScreen(camera, sunVec);
+  if (fx.enabled) sunOnScreen(camera, sunVec);
   fx.render({ boostGlow: player.boost > 0 ? Math.min(1, player.boost) : 0, speed: fxSpeed, time: now / 1000, sun: sunVec, tint: PRESETS[ATMOS.preset].tint });
   drawFace();
   drawBubbles();
@@ -1113,15 +1115,15 @@ async function boot() {
   catch (err) {
     // 任何一步失敗都要讓學生看得到，不要卡在進度條
     console.error(err);
-    if (loadEl.bar) loadEl.bar.style.background = '#D7262C';
-    if (loadEl.pct) loadEl.pct.textContent = '載入失敗：' + errText(err);
-    if (loadEl.tip) loadEl.tip.textContent = '請重新整理頁面再試一次（Shift 加重新整理）。還是不行就換 Chrome 或 Edge。';
+    loadEl.bar.style.background = '#D7262C';
+    loadEl.pct.textContent = '載入失敗：' + errText(err);
+    loadEl.tip.textContent = '請重新整理頁面再試一次（Shift 加重新整理）。還是不行就換 Chrome 或 Edge。';
   }
 }
 
 async function bootStages() {
   await stage(3, '載入模型（Kenney，CC0）', null);
-  await loadModels((f) => { if (loadEl.bar) loadEl.bar.style.width = (3 + f * 30) + '%'; });
+  await loadModels((f) => { loadEl.bar.style.width = (3 + f * 30) + '%'; });
   await stage(34, '天空與光線', () => {
     buildAtmosphere(scene, renderer); clouds = addClouds(scene, 22); lights = addLights(scene); addGround(scene);
     ATMOS.occluders.push(addMountains(scene));
@@ -1134,7 +1136,7 @@ async function bootStages() {
   await stage(76, '85 大樓、港口、愛河', () => { buildKaohsiung(scene, S); landmarks = buildLandmarks(scene, S); const spots = parkTreeSpots(S); if (!buildParkTrees(scene, spots)) addTrees(scene, spots);  buildChunks(scene); for (const c of CHUNKS) ATMOS.occluders.push(c); });
   await stage(84, '放核果與道具', () => {
     items = placeItems(S, scene);
-    cornerList = findCorners(S).corners.filter(c => c.start > COACH_LEAD + 10);
+    cornerList = items.corners.filter(c => c.start > COACH_LEAD + 10);
     items.boxes = buildItemBoxes(S, scene, items.corners);
     flame = new Particles(scene, 140, 0xFFB347, 0.9); dust = new Particles(scene, 160, 0xC9B98A, 1.1); sparkle = new Particles(scene, 80, 0xFFF1A8, 0.7); smoke = new Particles(scene, 160, 0xE8E6E0, 1.6);
     sparkB = new Particles(scene, 160, 0x59C8FF, 0.55, true); sparkO = new Particles(scene, 160, 0xFFB043, 0.6, true);
@@ -1146,7 +1148,7 @@ async function bootStages() {
     player.kart.group.add(shieldMesh);
     for (let i = 0; i < RIVAL_COUNT; i++) {
       const r = makeRacer(RIVALS[i][1], pick(KARTS), pick(CHAR_IDS));
-      r.u = 0; r.lat = 0; r.targetLat = 0; r.base = 0; r.wobble = Math.random() * 10; r.bump = 0; r.name = RIVALS[i][0]; r.wasAhead = true;
+      r.u = 0; r.lat = 0; r.targetLat = 0; r.base = 0; r.wobble = Math.random() * 10; r.bump = 0; r.name = RIVALS[i][0]; r.wasAhead = true; r.css = '#' + r.kart.color.getHexString();
       rivals.push(r);
     }
     applyDriver();   // 開機就把選的角色放上車、算手感（上次上傳的角色由 restoreDriver 之後再換）
@@ -1231,10 +1233,10 @@ onSeg('seg-time', applyTimeOfDay);
 window.addEventListener('pointerdown', () => { bgmStart(); bgmSet(gameState === 'race' ? 'race' : 'title'); }, { once: true });
 window.addEventListener('keydown', () => { bgmStart(); bgmSet(gameState === 'race' ? 'race' : 'title'); }, { once: true });
 
-if (loadEl.tip) loadEl.tip.textContent = '小提示：' + pick(TIPS);
+loadEl.tip.textContent = '小提示：' + pick(TIPS);
 boot();
 
 // 除錯口（測試用）：window.__game
-window.__game = { audioState, driver, useDriver, clearDriver, garage, enterGarage, exitGarage, sel, selectCharacter, rebuildPlayer, CHARACTERS, KARTS, tuneFrom, buildCharacter, openSettings, openStartDialog, openBoard, openTutorial, setMbOpen, setDifficulty, setMood, say, face, drawFaceCam: drawFace, updateFace: stepFace, updateBubbles: drawBubbles, coach, coachReset, get cornerList() { return cornerList; }, get difficulty() { return difficulty; }, togglePause, get paused() { return paused; }, teleportForward, usePowerup, startRoulette, roulette, hazards, POWERUPS, dyn, applyPixelRatio, updateDynamicRes, applyTimeOfDay, ATMOS, get player() { return player; }, keys, get S() { return S; }, rivals, get items() { return items; }, get state() { return gameState; }, get time() { return raceTime; }, computeRank, nearest, startRace, setQuality, get fx() { return fx; }, step(n = 1) { for (let i = 0; i < n; i++) physicsStep(STEP); }, render() { updateCamera(STEP); syncItems(items, camera.quaternion, camera.position); cullByDistance(camera.position); updateHUD(); fx.render(0); },
+window.__game = { audioState, driver, useDriver, clearDriver, garage, enterGarage, exitGarage, sel, selectCharacter, rebuildPlayer, CHARACTERS, KARTS, tuneFrom, buildCharacter, openSettings, openStartDialog, openBoard, openTutorial, setMbOpen, setDifficulty, setMood, say, face, drawFaceCam: drawFace, updateFace: stepFace, updateBubbles: drawBubbles, coach, coachReset, get cornerList() { return cornerList; }, get difficulty() { return difficulty; }, togglePause, get paused() { return paused; }, teleportForward, usePowerup, startRoulette, roulette, hazards, POWERUPS, dyn, applyPixelRatio, updateDynamicRes, applyTimeOfDay, ATMOS, get player() { return player; }, keys, get S() { return S; }, rivals, get items() { return items; }, get state() { return gameState; }, get time() { return raceTime; }, computeRank, nearest, startRace, setQuality, get fx() { return fx; }, step(n = 1) { for (let i = 0; i < n; i++) physicsStep(STEP); }, render() { updateCamera(STEP); syncItems(items, camera.quaternion, camera.position); cullByDistance(camera.position); updateHUD(); fx.render(); },
   // 量 draw call：renderer.info 每次 render 會歸零，後製最後一道只有 1 個 call，所以只量場景那一道
   measure() { const r = renderer; r.info.autoReset = false; r.info.reset(); r.setRenderTarget(fx.enabled ? fx.rt : null); r.render(scene, camera); const o = { calls: r.info.render.calls, triangles: r.info.render.triangles, pixelRatio: r.getPixelRatio() }; r.info.autoReset = true; r.setRenderTarget(null); return o; } };

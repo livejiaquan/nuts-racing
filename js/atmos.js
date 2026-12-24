@@ -108,24 +108,19 @@ export function registerEnv(material, intensity = 1) {
 }
 
 // 切時段：天空、太陽方向與顏色、半球光、霧、曝光、雲的顏色、環境貼圖一起換
-export function setTimeOfDay(name, ctx) {
+export function setTimeOfDay(name, { scene, renderer, lights, clouds }) {
   const P = PRESETS[name] || PRESETS.day;
   ATMOS.preset = PRESETS[name] ? name : 'day';
   ATMOS.sunDir.copy(dirFrom(P.sunEl, P.sunAz));
   const u = ATMOS.skyMat.uniforms;
   u.zenith.value.setHex(P.zenith); u.horizon.value.setHex(P.horizon); u.ground.value.setHex(P.ground);
   u.hazeColor.value.setHex(P.hazeColor); u.sunColor.value.setHex(P.sunColor); u.sunDir.value.copy(ATMOS.sunDir);
-  if (ctx) {
-    const { scene, renderer, lights, clouds } = ctx;
-    if (scene && scene.fog) { scene.fog.color.setHex(P.fog); scene.fog.near = P.fogNear; scene.fog.far = P.fogFar; }
-    if (scene) scene.background = new THREE.Color(P.horizon);
-    if (renderer) renderer.toneMappingExposure = P.exposure;
-    if (lights) {
-      lights.sun.color.setHex(P.sunColor); lights.sun.intensity = P.sunInt;
-      lights.hemi.color.setHex(P.hemiSky); lights.hemi.groundColor.setHex(P.hemiGround); lights.hemi.intensity = P.hemiInt;
-    }
-    if (clouds) for (const c of clouds.children) c.material.color.setHex(P.cloud);
-  }
+  scene.fog.color.setHex(P.fog); scene.fog.near = P.fogNear; scene.fog.far = P.fogFar;
+  scene.background = new THREE.Color(P.horizon);
+  renderer.toneMappingExposure = P.exposure;
+  lights.sun.color.setHex(P.sunColor); lights.sun.intensity = P.sunInt;
+  lights.hemi.color.setHex(P.hemiSky); lights.hemi.groundColor.setHex(P.hemiGround); lights.hemi.intensity = P.hemiInt;
+  for (const c of clouds.children) c.material.color.setHex(P.cloud);
   rebuildEnv();
   for (const mat of ATMOS.envUsers) mat.envMapIntensity = (mat.userData.envBase || 1) * (P.envInt || 1);
   return P;
@@ -133,7 +128,7 @@ export function setTimeOfDay(name, ctx) {
 
 // 太陽在螢幕上的位置（0..1）與可見度，給後製畫鏡頭光暈
 const _v = new THREE.Vector3(), _fwd = new THREE.Vector3();
-const _ray = new THREE.Raycaster();
+const _ray = new THREE.Raycaster(), _hits = [];
 let _occ = 0, _occCount = 0;
 export function sunOnScreen(camera, out) {
   // 先確定太陽在鏡頭前方（在後方時投影座標會翻到畫面上，不能只看 z）
@@ -148,9 +143,17 @@ export function sunOnScreen(camera, out) {
   if (vis > 0) {
     if ((_occCount++ & 3) === 0) {
       _ray.set(camera.position, ATMOS.sunDir); _ray.far = 2500;
-      const list = ATMOS.occluders.filter(o => o.visible !== false);
       let hit = false;
-      try { hit = _ray.intersectObjects(list, true).length > 0; } catch (e) { hit = false; }
+      _hits.length = 0;
+      try {
+        for (const o of ATMOS.occluders) {
+          if (o.visible === false) continue;
+          // 街屋方格（BatchedMesh）先用整格的包圍球擋掉，不然它會逐棟算；只要知道「有沒有擋到」，一有交點就停
+          if (o.boundingSphere && !_ray.ray.intersectsSphere(o.boundingSphere)) continue;
+          _ray.intersectObject(o, true, _hits);
+          if (_hits.length) { hit = true; break; }
+        }
+      } catch (e) { hit = false; }
       _occ = hit ? 1 : 0;
     }
     vis *= 1 - _occ;

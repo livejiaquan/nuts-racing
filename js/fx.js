@@ -145,8 +145,7 @@ export class PostFX {
     this.renderer.render(this.quadScene, this.quadCam);
   }
   // opts：{ boostGlow, speed, time, sun: Vector3(x, y, 可見度), tint: [r,g,b] }；也接受舊的單一數字（boostGlow）
-  render(opts = 0) {
-    if (typeof opts === 'number') opts = { boostGlow: opts };
+  render(opts = {}) {
     const r = this.renderer;
     if (!this.enabled) { r.setRenderTarget(null); r.render(this.scene, this.camera); return; }
     r.setRenderTarget(this.rt);

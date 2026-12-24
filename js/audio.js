@@ -59,6 +59,7 @@ function noiseBurst(dur, vol, cutoff) {
 // 輪胎摩擦聲：轉彎太猛時
 let skid = null;
 export function skidUpdate(on) {
+  if (skid && skid.on === on) return;   // 每幀都會叫，狀態沒變就不用重排音量（指數逼近，排一次和排很多次曲線一樣）
   try {
     const ac = ctx();
     if (!skid) {
@@ -70,6 +71,7 @@ export function skidUpdate(on) {
       src.connect(f); f.connect(g); g.connect(out()); src.start();
       skid = { g };
     }
+    skid.on = on;
     skid.g.gain.setTargetAtTime(on ? 0.05 : 0, ac.currentTime, 0.08);
   } catch (e) {}
 }
@@ -135,7 +137,8 @@ export function engineStart() {
 }
 
 export function engineUpdate(speedPct, on) {
-  if (!eng) return;
+  if (!eng || (!on && !eng.on)) return;   // 已經靜音了就不用每幀再排
+  eng.on = on;
   const ac = ctx();
   const f = 48 + speedPct * 170;
   eng.o1.frequency.setTargetAtTime(f, ac.currentTime, 0.06);

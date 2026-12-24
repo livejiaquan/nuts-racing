@@ -24,6 +24,9 @@ export const cssHex = (n) => '#' + n.toString(16).padStart(6, '0');           //
 export const errText = (err) => (err && err.message ? err.message : err);     // 例外 → 給人看的字
 export const esc = (s) => s.replace(/</g, '&lt;');                            // 放進 innerHTML 前先擋掉標籤
 
+// 值有變才寫進 DOM（每幀都會叫，沒變就什麼都不做）
+export function setText(node, v) { if (node._v !== v) { node._v = v; node.textContent = v; } }
+
 let toastTimer = null;
 export function toast(msg) {
   el.toast.textContent = msg; el.toast.classList.add('show');

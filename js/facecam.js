@@ -37,7 +37,7 @@ export function updateFace(dt, player, rivals, state, rank) {
   let mood = face.t > 0 ? face.mood : (player.drift ? 'focus' : (worried ? 'worried' : 'normal'));
   if (state === 'done') mood = rank() === 1 ? 'happy' : 'normal';
   animateFace(player.kart, mood, face.glance, dt);
-  faceEl.dataset.mood = mood;
+  if (faceEl.dataset.mood !== mood) faceEl.dataset.mood = mood;
 }
 
 // show：這一幀要不要顯示；every：每幾幀重拍一次（高畫質 2、低畫質 4）

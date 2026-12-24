@@ -104,6 +104,7 @@ export function buildChunks(scene) {
     bm.castShadow = true;
     bm.receiveShadow = true;
     bm.frustumCulled = true;
+    bm.sortObjects = false;   // 都是不透明的，不用每個 render pass 依深度排一次（逐棟視錐剔除照舊）
     bm.computeBoundingSphere();
     bm.userData.center = new THREE.Vector3(cx / list.length, 0, cz / list.length);
     bm.userData.far = FAR;   // 霧從 320 公尺開始、1050 公尺全白；480 公尺外的街屋已經淡到和天空差不多

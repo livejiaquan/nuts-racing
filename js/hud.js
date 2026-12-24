@@ -73,7 +73,7 @@ export function drawGauge(player, racing) {
   gctx.shadowBlur = 0;
 }
 
-const mini = { base: null, sx: 1, sz: 1, ox: 0, oz: 0 };
+const mini = { base: null, s: 1, ox: 0, oz: 0 };
 export function buildMinimap(S) {
   const W = el.minimap.width, H = el.minimap.height;
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
@@ -81,7 +81,7 @@ export function buildMinimap(S) {
   const pad = 16;
   minX -= 120; maxX += 120; minZ -= 120; maxZ += 120;
   const sc2 = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
-  mini.sx = sc2; mini.sz = sc2; mini.ox = pad - minX * sc2 + ((W - pad * 2) - (maxX - minX) * sc2) / 2; mini.oz = pad - minZ * sc2 + ((H - pad * 2) - (maxZ - minZ) * sc2) / 2;
+  mini.s = sc2; mini.ox = pad - minX * sc2 + ((W - pad * 2) - (maxX - minX) * sc2) / 2; mini.oz = pad - minZ * sc2 + ((H - pad * 2) - (maxZ - minZ) * sc2) / 2;
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const g = c.getContext('2d');
   g.lineCap = 'round'; g.lineJoin = 'round';
@@ -99,10 +99,10 @@ export function drawMinimap(player, rivals) {
   mctx.clearRect(0, 0, W, H);
   mctx.drawImage(mini.base, 0, 0);
   for (const r of rivals) {
-    mctx.fillStyle = '#' + r.kart.color.getHexString();
-    mctx.beginPath(); mctx.arc(r.pos.x * mini.sx + mini.ox, r.pos.z * mini.sz + mini.oz, 4, 0, 7); mctx.fill();
+    mctx.fillStyle = r.css;
+    mctx.beginPath(); mctx.arc(r.pos.x * mini.s + mini.ox, r.pos.z * mini.s + mini.oz, 4, 0, 7); mctx.fill();
   }
-  const px = player.pos.x * mini.sx + mini.ox, pz = player.pos.z * mini.sz + mini.oz;
+  const px = player.pos.x * mini.s + mini.ox, pz = player.pos.z * mini.s + mini.oz;
   mctx.fillStyle = '#FDF6E3'; mctx.beginPath(); mctx.arc(px, pz, 7, 0, 7); mctx.fill();
   mctx.fillStyle = '#E8743B'; mctx.beginPath(); mctx.arc(px, pz, 5, 0, 7); mctx.fill();
 }

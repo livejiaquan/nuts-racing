@@ -48,20 +48,26 @@ export function sampleCurve(curve) {
   return S;
 }
 
+// 沿賽道走了 d 公尺是第幾個取樣點（S.d 是遞增的，二分搜尋；超過全長回 -1）
+export function indexAtDist(S, d) {
+  let lo = 0, hi = SAMPLES;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (S.d[mid] >= d) hi = mid; else lo = mid + 1; }
+  return lo < SAMPLES ? lo : -1;
+}
+
 // 找離 pos 最近的取樣點。hint 是上一次的 index，只在附近找，省時間
 export function nearest(S, pos, hint = -1, window = 60) {
   let best = -1, bestD = Infinity;
-  const check = (i) => {
+  const from = hint < 0 ? 0 : hint - window, to = hint < 0 ? SAMPLES - 1 : hint + window, step = hint < 0 ? 2 : 1;
+  for (let i = from; i <= to; i += step) {
     const ii = ((i % SAMPLES) + SAMPLES) % SAMPLES;
     const dx = S.p[ii].x - pos.x, dz = S.p[ii].z - pos.z;
     const d = dx * dx + dz * dz;
     if (d < bestD) { bestD = d; best = ii; }
-  };
-  if (hint < 0) { for (let i = 0; i < SAMPLES; i += 2) check(i); }
-  else { for (let i = hint - window; i <= hint + window; i++) check(i); }
+  }
   const r = S.r[best];
   const lateral = (pos.x - S.p[best].x) * r.x + (pos.z - S.p[best].z) * r.z;   // 正值在右邊
-  return { index: best, lateral, point: S.p[best], tangent: S.t[best], right: r, u: best / SAMPLES, w: S.w[best] };
+  return { index: best, lateral, tangent: S.t[best], right: r, w: S.w[best] };
 }
 
 function roadTexture() {
@@ -317,6 +323,14 @@ function coneParts() {
   ];
 }
 
+// 這一幀只畫前 n 個實例：count 設成 n，矩陣也只上傳前 n 個（n = 0 就不用傳）
+function uploadFirst(im, n) {
+  im.count = n;
+  if (!n) return;
+  const a = im.instanceMatrix;
+  a.clearUpdateRanges(); a.addUpdateRange(0, n * 16); a.needsUpdate = true;
+}
+
 // 一組零件 → 每個零件一個 InstancedMesh（count 個實例）。回傳 { meshes, set(i, matrix), hide(i) }
 const _pm = new THREE.Matrix4(), _lq = new THREE.Quaternion(), _ls = new THREE.Vector3();
 function instanceParts(parts, count, scene) {
@@ -331,7 +345,7 @@ function instanceParts(parts, count, scene) {
   });
   // 每幀把要畫的實例從 0 開始緊密排，再把 count 設成實際數量：沒畫的不佔頂點處理（縮成 0 的實例 GPU 還是會算）
   const set = (i, m) => { for (const im of meshes) { _pm.multiplyMatrices(m, im.userData.local); im.setMatrixAt(i, _pm); } };
-  const flush = (n) => { for (const im of meshes) { im.count = n; im.instanceMatrix.needsUpdate = true; } };
+  const flush = (n) => { for (const im of meshes) uploadFirst(im, n); };
   return { meshes, set, flush };
 }
 
@@ -382,7 +396,7 @@ export function placeItems(S, scene) {
   // 核果：每 20 公尺一顆。直路左右交錯，彎道擺在內側（引導走賽車線）
   // 畫法：每個零件一個 InstancedMesh（約 120 顆 × 7 件 = 7 個 draw call，不是 840 個）
   for (let d = 40, k = 0; d < S.length - 20; d += 20, k++) {
-    const i = S.d.findIndex(x => x >= d);
+    const i = indexAtDist(S, d);
     const hw = S.w[i];
     let lat = Math.sin(k * 1.3) * (hw - 2.4);
     if (Math.abs(turn[i]) > 0.2) lat = -Math.sign(turn[i]) * (hw - 3.0) * 0.7;   // 左轉時內側在左（負）
@@ -399,7 +413,7 @@ export function placeItems(S, scene) {
     cones.push({ idx: cones.length, pos: new THREE.Vector3(S.p[i].x + S.r[i].x * lat, S.p[i].y, S.p[i].z + S.r[i].z * lat), rot: new THREE.Euler(), index: i, lat, hit: 0, vel: null, spin: 0 });
   };
   for (let d = 150, k = 0; d < S.length - 60; d += 90, k++) {
-    const i = S.d.findIndex(x => x >= d);
+    const i = indexAtDist(S, d);
     if (Math.abs(turn[i]) > 0.15) continue;
     const hw = S.w[i];
     const lats = [-hw + 2, -2.8, 2.8, hw - 2];
@@ -450,7 +464,7 @@ export function syncItems(items, camQuat, camPos) {
     _ss.setScalar(1); _sm.compose(n.pos, camQuat, _ss); _sm.elements[13] += 0.2; glow.setMatrixAt(k, _sm); _ss.setScalar(0.95);
     k++;
   }
-  nutInst.flush(k); glow.count = k; glow.instanceMatrix.needsUpdate = true;
+  nutInst.flush(k); uploadFirst(glow, k);
   _ss.setScalar(1);
   k = 0;
   for (const c of cones) {

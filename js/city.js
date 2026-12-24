@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { makeCanvasTexture, PALETTE, mergeCones, openStrip, pick } from './world.js';
 import { ROADS } from './osm_data.js';
-import { SAMPLES, makeNutMesh } from './track.js';
+import { SAMPLES, makeNutMesh, indexAtDist } from './track.js';
 import { excluded, segDist } from './zones.js';
 import { MODELS, instanceModel, COMM, SKY, HOUSE, CARS } from './models.js';
 import { makeWaterMaterial } from './atmos.js';
@@ -237,7 +237,7 @@ export function buildBuildings(scene, S) {
   }
   // 賽道兩旁的商店街：allSegs 裡的賽道段只有 8 公尺長，上面的迴圈擺不進房子，所以沿賽道另外走一遍
   for (let d = 30; d < S.length - 20; d += 15 + Math.random() * 4) {
-    const i = S.d.findIndex(x => x >= d);
+    const i = indexAtDist(S, d);
     if (i < 0 || S.p[i].y > 1) continue;                  // 高架段下面不蓋
     const p = S.p[i], r = S.r[i];
     for (const side of [-1, 1]) {
@@ -296,9 +296,9 @@ export function buildBuildings(scene, S) {
 // ---------- 路燈與行道樹（沿賽道人行道） ----------
 export function buildStreetFurniture(scene, S) {
   const lampSpots = [];
-  for (let d = 12; d < S.length - 10; d += 26) { const i = S.d.findIndex(x => x >= d); if (i >= 0) lampSpots.push(i); }
+  for (let d = 12; d < S.length - 10; d += 26) { const i = indexAtDist(S, d); if (i >= 0) lampSpots.push(i); }
   const treeSpots = [];
-  for (let d = 25; d < S.length - 10; d += 26) { const i = S.d.findIndex(x => x >= d); if (i >= 0 && S.p[i].y < 1) treeSpots.push(i); }
+  for (let d = 25; d < S.length - 10; d += 26) { const i = indexAtDist(S, d); if (i >= 0 && S.p[i].y < 1) treeSpots.push(i); }
 
   if (MODELS['light-curved']) {
     const lamps = [], trees = [], treesS = [];
