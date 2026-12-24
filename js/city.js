@@ -2,14 +2,14 @@
 import * as THREE from 'three';
 import { makeCanvasTexture, PALETTE, mergeCones } from './world.js';
 import { ROADS } from './osm_data.js';
-import { ROAD_HALF, SAMPLES, makeNutMesh } from './track.js';
+import { SAMPLES, makeNutMesh } from './track.js';
 import { excluded } from './zones.js';
 import { MODELS, instanceModel } from './models.js';
 import { makeWaterMaterial } from './atmos.js';
 import { mergeGeometries } from '../lib/addons/utils/BufferGeometryUtils.js';
 
 const ROAD_W = { primary: 9, secondary: 8, tertiary: 6.5, residential: 5, unclassified: 4.5, living_street: 4, service: 2.6 };
-export const SIDEWALK = 3.2;
+const SIDEWALK = 3.2;
 
 // ---------- 幾何合併（把幾百棟樓併成一個 mesh，省 draw call） ----------
 class Merger {
@@ -52,9 +52,9 @@ function segDist(px, pz, ax, az, bx, bz) {
 }
 
 // 所有馬路線段（含賽道），之後擺房子要避開
-export const allSegs = [];
+const allSegs = [];
 export const CITY_RUNS = [];   // 背景馬路切好的連續段 [{pts, half}]，給車流用
-export function distToRoads(x, z) {
+function distToRoads(x, z) {
   let best = Infinity;
   for (const s of allSegs) {
     const d = segDist(x, z, s[0], s[1], s[2], s[3]) - s[4];
@@ -277,7 +277,7 @@ export function buildBuildings(scene, S) {
       tryPlace(p.x + r.x * off * side, p.z + r.z * off * side, Math.atan2(r.x * side, r.z * side), true);
     }
   }
-  if (useModels) { for (const name of Object.keys(slots)) instanceModel(scene, name, slots[name]); }
+  if (useModels) { for (const name of Object.keys(slots)) instanceModel(name, slots[name]); }
   else scene.add(merger.build(wallMat));
 
   // 招牌（每種文字一個 InstancedMesh）
@@ -347,9 +347,9 @@ export function buildStreetFurniture(scene, S) {
       const big = Math.random() < 0.6;
       (big ? trees : treesS).push({ x: p.x + r.x * off * side, y: p.y, z: p.z + r.z * off * side, rotY: Math.random() * 6.28, scale: (big ? 7.5 : 5.5) / MODELS[big ? 'tree-large' : 'tree-small'].size.y * (0.85 + Math.random() * 0.3) });
     }
-    instanceModel(scene, 'light-curved', lamps);
-    instanceModel(scene, 'tree-large', trees);
-    instanceModel(scene, 'tree-small', treesS);
+    instanceModel('light-curved', lamps);
+    instanceModel('tree-large', trees);
+    instanceModel('tree-small', treesS);
     // 斑馬線口的紅綠燈
     const tl = [];
     let prev = S.name[0];
@@ -362,7 +362,7 @@ export function buildStreetFurniture(scene, S) {
         tl.push({ x: p.x + r.x * off * side, y: p.y, z: p.z + r.z * off * side, rotY: Math.atan2(r.x * side, r.z * side), scale: 5.2 / MODELS['traffic-light'].size.y });
       }
     }
-    instanceModel(scene, 'traffic-light', tl);
+    instanceModel('traffic-light', tl);
     return;
   }
   // 沒模型時的陽春版
@@ -409,7 +409,7 @@ export function buildParkedCars(scene, S) {
       (lists[name] = lists[name] || []).push({ x, y: 0, z, rotY: Math.atan2(tx, tz) + (side > 0 ? Math.PI : 0), scale: 4.4 / MODELS[name].size.z });
     }
   }
-  for (const name of Object.keys(lists)) instanceModel(scene, name, lists[name]);
+  for (const name of Object.keys(lists)) instanceModel(name, lists[name]);
 }
 
 // ---------- 公園樹（Kenney）----------
@@ -420,7 +420,7 @@ export function buildParkTrees(scene, spots) {
     const b = Math.random() < 0.55;
     (b ? big : small).push({ x: sp.x, y: sp.y, z: sp.z, rotY: Math.random() * 6.28, scale: (b ? 8 : 5.5) / MODELS[b ? 'tree-large' : 'tree-small'].size.y * (0.8 + Math.random() * 0.5) });
   }
-  instanceModel(scene, 'tree-large', big); instanceModel(scene, 'tree-small', small);
+  instanceModel('tree-large', big); instanceModel('tree-small', small);
   return true;
 }
 

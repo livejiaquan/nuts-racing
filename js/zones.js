@@ -3,7 +3,7 @@ export const RIVER = [[-520, 170], [-420, 60], [-330, -40], [-285, -105], [-262,
 export const RIVER_W = 46;
 
 // 圓形保留區 {x, z, r}
-export const CIRCLES = [
+const CIRCLES = [
   { x: 560, z: -390, r: 95, name: '85大樓' },
   { x: 595, z: -190, r: 75, name: '流行音樂中心' },
   { x: -200, z: -600, r: 95, name: '巨蛋' },
@@ -12,7 +12,7 @@ export const CIRCLES = [
   { x: -800, z: -60, r: 0, name: '蓮池潭' }
 ];
 // 矩形保留區 {x1, z1, x2, z2}
-export const RECTS = [
+const RECTS = [
   { x1: 150, z1: -980, x2: 780, z2: -545, name: '高雄港' },
   { x1: 240, z1: -400, x2: 370, z2: -320, name: '駁二倉庫' },
   { x1: -1120, z1: -520, x2: -480, z2: 400, name: '蓮池潭' }
@@ -25,7 +25,7 @@ function segDist(px, pz, ax, az, bx, bz) {
   return Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
 }
 
-export function distToRiver(x, z) {
+function distToRiver(x, z) {
   let best = Infinity;
   for (let i = 0; i < RIVER.length - 1; i++) best = Math.min(best, segDist(x, z, RIVER[i][0], RIVER[i][1], RIVER[i + 1][0], RIVER[i + 1][1]));
   return best - RIVER_W / 2;

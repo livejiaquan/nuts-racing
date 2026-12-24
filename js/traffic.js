@@ -77,4 +77,3 @@ export function updateTraffic(dt) {
   }
   for (const name of Object.keys(meshes)) meshes[name].instanceMatrix.needsUpdate = true;
 }
-export function trafficCount() { return cars.length; }

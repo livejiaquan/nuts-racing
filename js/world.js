@@ -1,4 +1,4 @@
-// 世界：渲染器、場景、天空、光、遠山、雲、樹
+// 世界：渲染器、場景、光、地面、遠山、雲、樹（天空在 atmos.js）
 import * as THREE from 'three';
 
 export const PALETTE = {
@@ -10,7 +10,6 @@ export const PALETTE = {
   grassDark: 0x4E9A4A,
   asphalt: 0x3B3F46,
   sky: 0x8FD3FF,
-  horizon: 0xE6F6FF,
   treeA: 0x3DAA5C,
   treeB: 0x62CF72,
   trunk: 0x7A4E2D,
@@ -34,54 +33,6 @@ export function createScene() {
   scene.background = new THREE.Color(PALETTE.sky);
   scene.fog = new THREE.Fog(0xD9EEFA, 320, 1050);
   return scene;
-}
-
-// 天空：大球體上用 shader 畫漸層，另加太陽
-export function addSky(scene) {
-  const geo = new THREE.SphereGeometry(1900, 32, 16);
-  const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide,
-    depthWrite: false,
-    fog: false,
-    uniforms: {
-      top: { value: new THREE.Color(0x3FA6F2) },
-      mid: { value: new THREE.Color(PALETTE.sky) },
-      bottom: { value: new THREE.Color(PALETTE.horizon) }
-    },
-    vertexShader: `
-      varying vec3 vPos;
-      void main() { vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
-    `,
-    fragmentShader: `
-      uniform vec3 top; uniform vec3 mid; uniform vec3 bottom;
-      varying vec3 vPos;
-      void main() {
-        float h = normalize(vPos).y;
-        vec3 c = h < 0.0 ? bottom : (h < 0.25 ? mix(bottom, mid, h / 0.25) : mix(mid, top, (h - 0.25) / 0.75));
-        gl_FragColor = vec4(c, 1.0);
-      }
-    `
-  });
-  const sky = new THREE.Mesh(geo, mat);
-  sky.renderOrder = -10;
-  scene.add(sky);
-
-  // 太陽
-  const sunTex = radialTexture('#FFF6D5', 'rgba(255,246,213,0)');
-  const sun = new THREE.Sprite(new THREE.SpriteMaterial({ map: sunTex, fog: false, depthWrite: false, transparent: true }));
-  sun.scale.set(520, 520, 1);
-  sun.position.set(-1000, 760, -1200);
-  scene.add(sun);
-  return sky;
-}
-
-function radialTexture(inner, outer) {
-  const c = document.createElement('canvas'); c.width = c.height = 256;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(128, 128, 10, 128, 128, 128);
-  grad.addColorStop(0, inner); grad.addColorStop(0.35, inner); grad.addColorStop(1, outer);
-  g.fillStyle = grad; g.fillRect(0, 0, 256, 256);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
 function cloudTexture() {

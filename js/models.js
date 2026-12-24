@@ -54,22 +54,20 @@ export function loadModels(list, onProgress) {
 // 鏡頭外、太遠的整個方格不畫；BatchedMesh 自己還會逐棟做視錐剔除
 export const CHUNKS = [];
 const CHUNK = 200;
+const FAR = 480;            // 方格中心離鏡頭超過這個距離（再加方格大小）就不畫
 const PENDING = [];
-export function instanceModel(scene, name, items, opts = {}) {
-  const m = MODELS[name];
-  if (!m || !items.length) return null;
-  PENDING.push({ name, items, opts });
-  return null;
+export function instanceModel(name, items) {
+  if (MODELS[name] && items.length) PENDING.push({ name, items });
 }
 
 export function buildChunks(scene) {
-  const groups = {};   // 包名 + 方格 → { mat, list: [{name, it, opts}] }
-  for (const { name, items, opts } of PENDING) {
+  const groups = {};   // 包名 + 方格 → { mat, list: [{name, it}] }
+  for (const { name, items } of PENDING) {
     const m = MODELS[name];
     for (const it of items) {
       const key = m.pack + '|' + Math.floor(it.x / CHUNK) + ',' + Math.floor(it.z / CHUNK);
       const g = groups[key] = groups[key] || { mat: m.mat, list: [] };
-      g.list.push({ name, it, opts });
+      g.list.push({ name, it });
     }
   }
   PENDING.length = 0;
@@ -84,8 +82,8 @@ export function buildChunks(scene) {
     const bm = new THREE.BatchedMesh(list.length, verts, verts, mat);
     const geoId = {};
     for (const n of names) geoId[n] = bm.addGeometry(MODELS[n].geo);
-    let cx = 0, cz = 0, shadow = false, far = 0;
-    for (const { name, it, opts } of list) {
+    let cx = 0, cz = 0;
+    for (const { name, it } of list) {
       const m = MODELS[name];
       const sc = it.scale || 1;
       q.setFromAxisAngle(axis, it.rotY || 0);
@@ -94,19 +92,16 @@ export function buildChunks(scene) {
       m4.compose(p, q, s);
       bm.setMatrixAt(bm.addInstance(geoId[name]), m4);
       cx += it.x; cz += it.z;
-      if (opts.castShadow !== false) shadow = true;
-      far = Math.max(far, opts.far || 480);
     }
-    bm.castShadow = shadow; bm.userData.shadow = shadow;
+    bm.castShadow = true;
     bm.receiveShadow = true;
     bm.frustumCulled = true;
     bm.computeBoundingSphere();
     bm.userData.center = new THREE.Vector3(cx / list.length, 0, cz / list.length);
-    bm.userData.far = far;   // 霧從 320 公尺開始、1050 公尺全白；480 公尺外的街屋已經淡到和天空差不多
+    bm.userData.far = FAR;   // 霧從 320 公尺開始、1050 公尺全白；480 公尺外的街屋已經淡到和天空差不多
     scene.add(bm);
     CHUNKS.push(bm);
   }
-  return CHUNKS.length;
 }
 
 // 每幀呼叫：離鏡頭太遠的方格關掉（霧已經快看不到了）
@@ -117,19 +112,6 @@ export function cullByDistance(camPos, shadowPos = camPos) {
   for (const im of CHUNKS) {
     _tmp.copy(im.userData.center); _tmp.y = camPos.y;
     im.visible = _tmp.distanceTo(camPos) < im.userData.far + CHUNK * 0.75;
-    if (im.visible) { _tmp.y = shadowPos.y; im.castShadow = im.userData.shadow && _tmp.distanceTo(shadowPos) < SHADOW_DIST; }
+    if (im.visible) { _tmp.y = shadowPos.y; im.castShadow = _tmp.distanceTo(shadowPos) < SHADOW_DIST; }
   }
-}
-
-// 以「目標寬度」算縮放：Kenney 的模型單位小，要放大到公尺
-export function scaleToWidth(name, targetWidth) {
-  const m = MODELS[name];
-  if (!m) return 1;
-  const w = Math.max(m.size.x, m.size.z);
-  return targetWidth / Math.max(0.001, w);
-}
-export function scaleToHeight(name, targetHeight) {
-  const m = MODELS[name];
-  if (!m) return 1;
-  return targetHeight / Math.max(0.001, m.size.y);
 }

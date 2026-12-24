@@ -1,6 +1,6 @@
 // 高雄地標：85 大樓、流行音樂中心、高雄港（貨櫃、起重機、海）、駁二倉庫、巨蛋、美麗島站光之穹頂、愛河、旗津燈塔
 import * as THREE from 'three';
-import { makeCanvasTexture, PALETTE, mergeCones } from './world.js';
+import { makeCanvasTexture, mergeCones } from './world.js';
 import { RIVER, RIVER_W } from './zones.js';
 import { makeWaterMaterial, ATMOS } from './atmos.js';
 

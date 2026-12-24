@@ -123,7 +123,7 @@ function robot(face) {
   return { group: g, face: face ? addFace(g, 1.1, 0.36, 0.38) : null };
 }
 
-export const CHAR_BUILDERS = { squirrel, nutman, owl, capybara, bear, robot };
+const CHAR_BUILDERS = { squirrel, nutman, owl, capybara, bear, robot };
 export const CHAR_IDS = Object.keys(CHAR_BUILDERS);
 export function buildCharacter(id, face = false) {
   const b = CHAR_BUILDERS[id] || squirrel;

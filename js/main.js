@@ -1,10 +1,10 @@
 // 核果賽車 3D — 主程式
 import * as THREE from 'three';
-import { PALETTE, createRenderer, createScene, addSky, addClouds, addLights, followShadow, addGround, addMountains, addTrees } from './world.js';
-import { ROAD_HALF, SAMPLES, buildCurve, sampleCurve, nearest, buildRoad, buildGate, placeItems, syncItems, buildCornerGear, buildBridges, findCorners } from './track.js';
+import { createRenderer, createScene, addClouds, addLights, followShadow, addGround, addMountains, addTrees } from './world.js';
+import { SAMPLES, buildCurve, sampleCurve, nearest, buildRoad, buildGate, placeItems, syncItems, buildCornerGear, buildBridges, findCorners } from './track.js';
 import { buildKaohsiung } from './kaohsiung.js';
 import { buildCityRoads, buildBuildings, buildStreetFurniture, buildLandmarks, buildCrosswalks, parkTreeSpots, buildParkedCars, buildParkTrees, CITY_RUNS } from './city.js';
-import { loadModels, MODELS, cullByDistance, buildChunks, CHUNKS } from './models.js';
+import { loadModels, cullByDistance, buildChunks, CHUNKS } from './models.js';
 import { buildAtmosphere, setTimeOfDay, ATMOS, PRESETS, sunOnScreen, updateWater } from './atmos.js';
 import { buildTraffic, updateTraffic } from './traffic.js';
 import { ROADS } from './osm_data.js';
@@ -29,7 +29,6 @@ const OFFROAD_MAX = 20;
 const RIVAL_COUNT = 7;
 const STEP = 1 / 60;         // 物理固定時步，不同電腦手感一樣
 // 漂移：按住煞車（A／↓）＋轉向＋夠快就甩尾；放開依蓄力給加速
-const DRIFT_MIN_SPEED = MAX_SPEED * 0.42;
 const DRIFT_T1 = 0.8, DRIFT_T2 = 1.8;   // 蓄力秒數：藍火花 → 橘火花
 
 // ---------- 基本建置 ----------
@@ -300,7 +299,6 @@ function updatePlayer(dt) {
   const roadY = S.p[n.index].y;
   const onRoad = absLat <= half + 2.0;
   const edgeOk = S.railSoft[n.index] || roadY < 1.5;
-  const wasAir = p.airborne;
   if (p.falling) {
     p.vy -= 30 * dt; p.pos.y += p.vy * dt;
     p.speed *= (1 - dt * 0.8);
@@ -1416,7 +1414,7 @@ const KENNEY = (() => {
   const add = (dir, names) => names.forEach(n => L.push([n, 'assets/kenney/' + dir + '/' + n + '.glb']));
   add('commercial', ['building-a', 'building-b', 'building-c', 'building-d', 'building-e', 'building-f', 'building-g', 'building-h', 'building-i', 'building-j', 'building-k', 'building-l', 'building-m', 'building-n', 'building-skyscraper-a', 'building-skyscraper-b', 'building-skyscraper-c', 'building-skyscraper-d', 'building-skyscraper-e']);
   add('suburban', ['building-type-a', 'building-type-b', 'building-type-c', 'building-type-d', 'building-type-e', 'building-type-f', 'building-type-g', 'building-type-h', 'building-type-i', 'building-type-j', 'building-type-k', 'building-type-l', 'tree-large', 'tree-small']);
-  add('roads', ['light-curved', 'traffic-light', 'construction-barrier', 'electricity-pole']);
+  add('roads', ['light-curved', 'traffic-light']);
   add('cars', ['sedan', 'taxi', 'van', 'suv', 'hatchback-sports', 'delivery', 'police', 'truck']);
   return L;
 })();

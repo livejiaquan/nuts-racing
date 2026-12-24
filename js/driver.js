@@ -5,7 +5,7 @@ import { OBJLoader } from '../lib/addons/loaders/OBJLoader.js';
 import { STLLoader } from '../lib/addons/loaders/STLLoader.js';
 import { GLTFLoader } from '../lib/addons/loaders/GLTFLoader.js';
 
-export const DRIVER_MAX_TRIS = 100000;   // 超過就拒絕：一個 Tinkercad 高精細 STL 可以比整個街區還重
+const DRIVER_MAX_TRIS = 100000;   // 超過就拒絕：一個 Tinkercad 高精細 STL 可以比整個街區還重
 const DRIVER_HEIGHT = 1.7;               // 角色站起來的高度（松鼠含耳朵約 1.8）
 const DRIVER_MAX_WIDTH = 2.2;            // 太寬會超出車身
 

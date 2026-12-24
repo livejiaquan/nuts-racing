@@ -59,7 +59,7 @@ export function pickPowerup(f = 0.5, lastId = null) {
 // ---------- 道具箱 ----------
 const BOX_ROWS = 4;        // 幾排
 const BOX_PER_ROW = 3;     // 一排幾個（橫跨路面）
-export const BOX_RESPAWN = 8;   // 撿走幾秒後長回來
+const BOX_RESPAWN = 8;   // 撿走幾秒後長回來
 
 function questionTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128;

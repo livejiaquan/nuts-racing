@@ -1,6 +1,5 @@
 // 卡丁車 + 松鼠駕駛，全部用基本幾何體拼，不需要模型檔
 import * as THREE from 'three';
-import { PALETTE } from './world.js';
 import { mergeGeometries } from '../lib/addons/utils/BufferGeometryUtils.js';
 import { registerEnv } from './atmos.js';
 
@@ -17,7 +16,7 @@ const black = new THREE.MeshStandardMaterial({ color: 0x1B1B1B, roughness: 0.9 }
 const metal = registerEnv(new THREE.MeshStandardMaterial({ color: 0xBFC4CC, roughness: 0.3, metalness: 0.85 }), 1.0);
 
 let _blob = null;
-export function blobTexture() {
+function blobTexture() {
   if (_blob) return _blob;
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
@@ -54,7 +53,7 @@ export function mergeParts(meshes, matOpts) {
 
 // 四款車身。style：kart 卡丁（基本款）、sport 跑車（低扁、大尾翼）、offroad 越野車（大輪胎、車頂燈）、bus 小巴（方盒子、車頂行李架）
 // 車身零件都合成一個 mesh（車漆有環境反射）；輪子、排氣管、座椅、尾燈各自獨立。駕駛座是空的 group，setCharacter() 把角色放進去
-export const KART_STYLES = {
+const KART_STYLES = {
   kart:    { wheelR: 0.48, wheelW: 0.5, seat: [0, 1.05, -0.45], ride: 0 },
   sport:   { wheelR: 0.42, wheelW: 0.55, seat: [0, 0.92, -0.5], ride: -0.06 },
   offroad: { wheelR: 0.62, wheelW: 0.62, seat: [0, 1.35, -0.4], ride: 0.3 },

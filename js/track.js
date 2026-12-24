@@ -1,11 +1,11 @@
-// 賽道：中心線曲線、路面、路肩、護欄、看板、拱門、道具
+// 賽道：中心線曲線、路面、路緣與人行道、起終點拱門、道具（核果、三角錐、加速板）、高架橋、彎道輪胎牆
 import * as THREE from 'three';
 import { PALETTE, makeCanvasTexture } from './world.js';
 
-export const ROAD_HALF = 7.5;       // 路面半寬
-export const SAMPLES = 1800;        // 中心線取樣數
-
 import { TRACK } from './osm_data.js';
+
+const ROAD_HALF = 7.5;              // 控制點沒寫路寬時的路面半寬
+export const SAMPLES = 1800;        // 中心線取樣數
 
 export function buildCurve() {
   const pts = TRACK.map(p => new THREE.Vector3(p.x, p.y || 0, p.z));
@@ -215,36 +215,6 @@ function buildStrip(S, aFn, bFn, y, colorFn) {
   return g;
 }
 
-// 護欄：一格一格的橘白輪胎牆
-export function buildBarriers(S, scene) {
-  const geo = new THREE.BoxGeometry(2.0, 0.6, 0.8);
-  const matA = new THREE.MeshLambertMaterial({ color: PALETTE.orange });
-  const matB = new THREE.MeshLambertMaterial({ color: PALETTE.cream });
-  const list = [];
-  const step = 2.2, dist = ROAD_HALF + 6.8;
-  let next = 0;
-  for (let i = 0; i < SAMPLES; i++) {
-    if (S.d[i] < next) continue;
-    next += step;
-    list.push(i);
-  }
-  const mA = new THREE.InstancedMesh(geo, matA, list.length);
-  const mB = new THREE.InstancedMesh(geo, matB, list.length);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1), p = new THREE.Vector3();
-  let ia = 0, ib = 0;
-  list.forEach((i, k) => {
-    for (const side of [-1, 1]) {
-      const r = S.r[i], t = S.t[i];
-      p.set(S.p[i].x + r.x * dist * side, 0.3, S.p[i].z + r.z * dist * side);
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(t.x, t.z));
-      m.compose(p, q, s);
-      if ((k + (side > 0 ? 1 : 0)) % 2) mA.setMatrixAt(ia++, m); else mB.setMatrixAt(ib++, m);
-    }
-  });
-  mA.count = ia; mB.count = ib;
-  for (const im of [mA, mB]) { im.castShadow = true; im.receiveShadow = true; scene.add(im); }
-}
-
 // 起終點拱門（group 的局部座標：x 是橫向、z 是前進方向）
 export function buildGate(S, scene) {
   const g = new THREE.Group();
@@ -284,87 +254,11 @@ export function buildGate(S, scene) {
   scene.add(g);
 }
 
-function billboardTexture(title, sub) {
-  return makeCanvasTexture(768, 384, (c, W, H) => {
-    c.fillStyle = '#FDF6E3'; c.fillRect(0, 0, W, H);
-    c.strokeStyle = '#1E5631'; c.lineWidth = 22; c.strokeRect(11, 11, W - 22, H - 22);
-    c.fillStyle = '#1E5631';
-    c.font = '700 110px "PingFang TC","Noto Sans TC",sans-serif';
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(title, W / 2, H / 2 - 40);
-    c.fillStyle = '#E8743B';
-    c.font = '700 54px "PingFang TC","Noto Sans TC",sans-serif';
-    c.fillText(sub, W / 2, H / 2 + 80);
-  });
-}
-
-export function buildBillboards(S, scene) {
-  const texts = [['核果資訊學苑', '高雄校'], ['micro:bit', '自走車班'], ['Tiny:bit', '小車出動'], ['核果資訊學苑', 'STEAM 程式教育']];
-  const spots = [220, 520, 790, 1050];
-  spots.forEach((d, k) => {
-    const i = S.d.findIndex(x => x >= d);
-    if (i < 0) return;
-    const side = k % 2 ? 1 : -1;
-    const p = S.p[i], r = S.r[i], t = S.t[i];
-    const g = new THREE.Group();
-    const board = new THREE.Mesh(new THREE.BoxGeometry(14, 7, 0.5),
-      new THREE.MeshLambertMaterial({ map: billboardTexture(...texts[k % texts.length]) }));
-    board.position.y = 8;
-    board.castShadow = true;
-    g.add(board);
-    for (const x of [-5, 5]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 5, 8), new THREE.MeshLambertMaterial({ color: 0x5B3A20 }));
-      leg.position.set(x, 2.5, 0); leg.castShadow = true; g.add(leg);
-    }
-    const dist = ROAD_HALF + 14;
-    g.position.set(p.x + r.x * dist * side, 0, p.z + r.z * dist * side);
-    // 面向賽道
-    g.lookAt(p.x, 8, p.z);
-    scene.add(g);
-  });
-}
-
-// 觀眾席：一排彩色方塊當人群
-export function buildGrandstands(S, scene) {
-  const spots = [60, 640];
-  const crowdTex = makeCanvasTexture(512, 128, (c, W, H) => {
-    c.fillStyle = '#2B2B2B'; c.fillRect(0, 0, W, H);
-    const cols = ['#E8743B', '#FDF6E3', '#3F7FD0', '#D8B21A', '#8E4FC0', '#49A86B', '#FF6B9D'];
-    for (let y = 10; y < H; y += 22) for (let x = 6; x < W; x += 14) {
-      c.fillStyle = cols[Math.floor(Math.random() * cols.length)];
-      c.beginPath(); c.arc(x + Math.random() * 4, y + Math.random() * 4, 5, 0, 7); c.fill();
-    }
-  });
-  spots.forEach((d, k) => {
-    const i = S.d.findIndex(x => x >= d);
-    if (i < 0) return;
-    const side = k % 2 ? -1 : 1;
-    const p = S.p[i], r = S.r[i];
-    const g = new THREE.Group();
-    const stand = new THREE.Mesh(new THREE.BoxGeometry(30, 6, 8),
-      [null, null, null, null, new THREE.MeshLambertMaterial({ map: crowdTex }), new THREE.MeshLambertMaterial({ map: crowdTex })]
-        .map(m => m || new THREE.MeshLambertMaterial({ color: 0x3A3A3A })));
-    stand.position.y = 3; stand.rotation.x = -0.35;
-    stand.castShadow = true; stand.receiveShadow = true;
-    g.add(stand);
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(32, 0.5, 10), new THREE.MeshLambertMaterial({ color: PALETTE.forest }));
-    roof.position.set(0, 9, -1); roof.castShadow = true; g.add(roof);
-    for (const x of [-15, 15]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 9, 8), new THREE.MeshLambertMaterial({ color: 0xDDDDDD }));
-      pole.position.set(x, 4.5, -4.5); g.add(pole);
-    }
-    const dist = ROAD_HALF + 14;
-    g.position.set(p.x + r.x * dist * side, 0, p.z + r.z * dist * side);
-    g.lookAt(p.x, 0, p.z);
-    scene.add(g);
-  });
-}
-
 // ---------- 道具 ----------
 // 核果：照核果資訊學苑的 logo 做——扁平、兩色橘身、深咖啡光滑殼斗、白色描邊，不走寫實
 // 核果的零件表（幾何＋材質＋局部位置），makeNutMesh 和 placeItems 的 InstancedMesh 共用
 let _nutParts = null;
-export function nutParts() {
+function nutParts() {
   if (_nutParts) return _nutParts;
   // 果身：圓潤蛋形，底部微尖
   const prof = [];
@@ -429,7 +323,7 @@ function glowTex() {
 }
 
 // 三角錐零件表：底座、錐身、白環
-export function coneParts() {
+function coneParts() {
   const P = (geo, mat, y) => ({ geo, mat, pos: new THREE.Vector3(0, y, 0), rot: new THREE.Euler(), scale: 1, shadow: true });
   return [
     P(new THREE.BoxGeometry(1.3, 0.12, 1.3), new THREE.MeshLambertMaterial({ color: 0x222222 }), 0.06),
@@ -439,7 +333,7 @@ export function coneParts() {
 }
 
 // 一組零件 → 每個零件一個 InstancedMesh（count 個實例）。回傳 { meshes, set(i, matrix), hide(i) }
-const _pm = new THREE.Matrix4(), _lm = new THREE.Matrix4(), _lq = new THREE.Quaternion(), _ls = new THREE.Vector3();
+const _pm = new THREE.Matrix4(), _lq = new THREE.Quaternion(), _ls = new THREE.Vector3();
 function instanceParts(parts, count, scene) {
   const meshes = parts.map(pt => {
     const im = new THREE.InstancedMesh(pt.geo, pt.mat, count);
@@ -456,7 +350,7 @@ function instanceParts(parts, count, scene) {
   return { meshes, set, flush };
 }
 
-export function makeBoostPad() {
+function makeBoostPad() {
   const tex = makeCanvasTexture(256, 256, (c, W, H) => {
     c.fillStyle = '#1E5631'; c.fillRect(0, 0, W, H);
     c.fillStyle = '#7CFF8A';
@@ -473,9 +367,10 @@ export function makeBoostPad() {
   return m;
 }
 
-// 把道具擺到賽道上。回傳 {nuts, cones, pads}
-// 找彎道：看前後 24 個取樣的航向差
+// 找彎道：看前後 24 個取樣的航向差。同一條賽道只算一次
+const _corners = new WeakMap();
 export function findCorners(S) {
+  if (_corners.has(S)) return _corners.get(S);
   const turn = new Float32Array(SAMPLES);
   for (let i = 0; i < SAMPLES; i++) {
     const a = S.t[(i - 24 + SAMPLES) % SAMPLES], b = S.t[(i + 24) % SAMPLES];
@@ -489,9 +384,12 @@ export function findCorners(S) {
     if (inC) sum += turn[i];
     if (!strong && inC) { inC = false; corners.push({ start, end: i, dir: Math.sign(sum), apex: Math.floor((start + i) / 2) }); }
   }
-  return { turn, corners };
+  const out = { turn, corners };
+  _corners.set(S, out);
+  return out;
 }
 
+// 把道具擺到賽道上。回傳 { nuts, cones, pads, corners, … }
 export function placeItems(S, scene) {
   const nuts = [], cones = [], pads = [];
   const { turn, corners } = findCorners(S);
@@ -585,7 +483,6 @@ export function buildBridges(S, scene) {
   const pierMat = new THREE.MeshLambertMaterial({ color: 0x9A9A96 });
   const rails = [], piers = [];
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1);
-  // 橋面側板（用 strip 做，顏色灰）
   // 高架的底板與側板（深灰），讓它看起來是一條厚厚的高架橋
   scene.add(buildStrip(S, (i) => -S.w[i] - 3.4, (i) => S.w[i] + 3.4, -0.9, () => 0x6E6B66));
   for (let i = 0; i < SAMPLES; i++) {
@@ -656,20 +553,4 @@ export function buildCornerGear(S, scene) {
     im.castShadow = true; scene.add(im);
   }
   return corners;
-}
-
-// 樹的位置：隨機撒在賽道外圍，不壓到路
-export function treeSpots(S, count = 420) {
-  const out = [];
-  let tries = 0;
-  while (out.length < count && tries < count * 20) {
-    tries++;
-    const x = -300 + Math.random() * 600, z = -270 + Math.random() * 380;
-    const n = nearest(S, { x, z }, -1);
-    const dx = x - n.point.x, dz = z - n.point.z;
-    const dist = Math.hypot(dx, dz);
-    if (dist < ROAD_HALF + 9 || dist > 95) continue;
-    out.push({ x, y: 0, z });
-  }
-  return out;
 }

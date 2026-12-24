@@ -13,7 +13,7 @@ export function setMuted(m) { muted = m; try { out().gain.setTargetAtTime(m ? 0 
 export function isMuted() { return muted; }
 export function audioState() { return { ctx: AC ? AC.state : 'none', bgmStep: bgm ? bgm.step : -1, bgmMode: bgm ? bgm.mode : null, engine: !!eng }; }
 
-export function beep(freq, dur, delay = 0, type = 'square', vol = 0.08) {
+function beep(freq, dur, delay = 0, type = 'square', vol = 0.08) {
   try {
     const ac = ctx();
     const t0 = ac.currentTime + delay;
